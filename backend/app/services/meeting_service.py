@@ -160,14 +160,14 @@ def _require_verified_host(
     raw_code: str,
     host_token: str | None,
 ) -> Meeting:
-    """Ensure a valid X-Host-Token is supplied for an existing meeting."""
+    """Ensure the meeting exists and a valid X-Host-Token is supplied."""
+    meeting = get_meeting_by_code(db, raw_code)
     if not host_token or not host_token.strip():
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Missing host authorization token.",
         )
 
-    meeting = get_meeting_by_code(db, raw_code)
     if not verify_host_token(host_token.strip(), meeting.host_token_hash):
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,

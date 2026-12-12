@@ -407,7 +407,14 @@ def test_host_token_protection_for_end_and_update(
         == 403
     )
 
-    # Nonexistent meeting with token -> 404
+    # Nonexistent meeting with or without token -> 404
+    assert (
+        api_client.patch(
+            "/api/meetings/999-999-9999",
+            json={"title": "Missing"},
+        ).status_code
+        == 404
+    )
     assert (
         api_client.patch(
             "/api/meetings/999-999-9999",
@@ -416,6 +423,7 @@ def test_host_token_protection_for_end_and_update(
         ).status_code
         == 404
     )
+    assert api_client.post("/api/meetings/999-999-9999/end").status_code == 404
     assert (
         api_client.post(
             "/api/meetings/999-999-9999/end",
@@ -505,6 +513,42 @@ def test_host_token_protection_for_end_and_update(
     db_meeting = db_session.query(Meeting).filter_by(meeting_code=code).one()
     assert db_meeting.status == "ended"
     assert db_meeting.ended_at is not None
+
+
+def test_patch_null_duration_rejected_and_null_description_clears(
+    api_client: TestClient,
+) -> None:
+    created = api_client.post(
+        "/api/meetings",
+        json={
+            "is_instant": False,
+            "title": "Nullable Field Test",
+            "description": "Will be cleared",
+            "scheduled_at": _future_iso(4),
+            "duration_minutes": 45,
+            "host_name": "Parv",
+        },
+    ).json()
+    code = created["meeting_code"]
+    token = created["host_token"]
+
+    null_duration = api_client.patch(
+        f"/api/meetings/{code}",
+        json={"duration_minutes": None},
+        headers={"X-Host-Token": token},
+    )
+    assert null_duration.status_code == 422
+
+    clear_desc = api_client.patch(
+        f"/api/meetings/{code}",
+        json={"description": None},
+        headers={"X-Host-Token": token},
+    )
+    assert clear_desc.status_code == 200
+    body = clear_desc.json()
+    assert body["description"] is None
+    assert body["duration_minutes"] == 45
+    _assert_no_token_leak(body)
 
 
 def test_cannot_update_active_meeting(api_client: TestClient) -> None:

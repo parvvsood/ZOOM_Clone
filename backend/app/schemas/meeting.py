@@ -173,6 +173,13 @@ class MeetingUpdate(BaseModel):
             raise ValueError("scheduled_at must be in the future.")
         return normalized
 
+    @field_validator("duration_minutes")
+    @classmethod
+    def validate_duration_minutes(cls, value: int | None) -> int | None:
+        if value is None:
+            raise ValueError("duration_minutes cannot be null.")
+        return value
+
     @model_validator(mode="after")
     def validate_non_empty_patch(self) -> "MeetingUpdate":
         if not self.model_fields_set:
