@@ -1,26 +1,67 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  /* Brand palette */
+  --zoom-blue: #0e71eb;
+  --zoom-blue-hover: #0b5ed7;
+  --zoom-blue-accent: #2d8cff;
+  --zoom-blue-soft: #ebf3fe;
+  --zoom-orange: #ff742e;
+
+  /* Light workspace surfaces */
+  --bg-canvas: #f7f9fc;
+  --bg-surface: #ffffff;
+  --bg-muted: #f1f5f9;
+  --border-subtle: #e2e8f0;
+  --border-strong: #cbd5e1;
+
+  /* Typography */
+  --text-primary: #0f172a;
+  --text-secondary: #475569;
+  --text-muted: #64748b;
+
+  /* Dark meeting canvas tokens (used in meeting room routes) */
+  --room-bg: #1a1c20;
+  --room-surface: #23262b;
+  --room-elevated: #2e3238;
+  --room-border: #3a3f47;
+
+  /* Semantic status */
+  --status-success: #10b981;
+  --status-warning: #f59e0b;
+  --status-danger: #ef4444;
 }
 
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
-  --font-sans: var(--font-geist-sans);
-  --font-mono: var(--font-geist-mono);
+  --color-zoom-blue: var(--zoom-blue);
+  --color-zoom-blue-hover: var(--zoom-blue-hover);
+  --color-zoom-blue-accent: var(--zoom-blue-accent);
+  --color-zoom-blue-soft: var(--zoom-blue-soft);
+  --color-zoom-orange: var(--zoom-orange);
+
+  --color-canvas: var(--bg-canvas);
+  --color-surface: var(--bg-surface);
+  --color-muted-surface: var(--bg-muted);
+  --color-border-subtle: var(--border-subtle);
+  --color-border-strong: var(--border-strong);
+
+  --color-ink: var(--text-primary);
+  --color-ink-secondary: var(--text-secondary);
+  --color-ink-muted: var(--text-muted);
+
+  --color-room-bg: var(--room-bg);
+  --color-room-surface: var(--room-surface);
+  --color-room-elevated: var(--room-elevated);
+  --color-room-border: var(--room-border);
+
+  --font-sans: var(--font-geist-sans), system-ui, -apple-system, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
-}
-
+html,
 body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  overflow-x: hidden;
 }
