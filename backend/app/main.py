@@ -8,6 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import Engine
 
 from app.api.routes.health import router as health_router
+from app.api.routes.meetings import router as meetings_router
 from app.core.config import get_settings
 from app.core.database import init_db
 
@@ -21,7 +22,12 @@ def create_app(db_engine: Engine | None = None) -> FastAPI:
         init_db(db_engine)
         yield
 
-    application = FastAPI(title=settings.app_name, lifespan=lifespan)
+    application = FastAPI(
+        title=settings.app_name,
+        description="REST API for creating, scheduling, listing, joining, updating, and ending meetings.",
+        version="0.1.0",
+        lifespan=lifespan,
+    )
 
     application.add_middleware(
         CORSMiddleware,
@@ -32,6 +38,7 @@ def create_app(db_engine: Engine | None = None) -> FastAPI:
     )
 
     application.include_router(health_router)
+    application.include_router(meetings_router)
     return application
 
 
