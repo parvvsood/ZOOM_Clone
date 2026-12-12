@@ -1,20 +1,40 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Calendar, Check, PlusSquare, Share2, Video } from "lucide-react";
 
+import { JoinMeetingModal } from "@/components/modals/JoinMeetingModal";
+import { ScheduleMeetingModal } from "@/components/modals/ScheduleMeetingModal";
 import { QUICK_INVITE_CODE, buildJoinInviteUrl } from "@/data/mock-meetings";
 import { copyTextToClipboard } from "@/lib/clipboard";
+import type {
+  ValidatedJoinMeeting,
+  ValidatedScheduleMeeting,
+} from "@/lib/meeting-utils";
 
 type FeedbackState = {
   message: string;
   tone: "info" | "success" | "error";
 } | null;
 
-export function ActionCardGrid() {
+type ActiveModal = "join" | "schedule" | null;
+
+interface ActionCardGridProps {
+  onJoinValidated?: (data: ValidatedJoinMeeting) => void;
+  onScheduleValidated?: (data: ValidatedScheduleMeeting) => void;
+}
+
+export function ActionCardGrid({
+  onJoinValidated,
+  onScheduleValidated,
+}: ActionCardGridProps = {}) {
+  const [activeModal, setActiveModal] = useState<ActiveModal>(null);
   const [copiedInvite, setCopiedInvite] = useState(false);
   const [feedback, setFeedback] = useState<FeedbackState>(null);
+
   const resetTimerRef = useRef<number | null>(null);
+  const joinButtonRef = useRef<HTMLButtonElement>(null);
+  const scheduleButtonRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     return () => {
@@ -30,6 +50,10 @@ export function ActionCardGrid() {
     }
     resetTimerRef.current = window.setTimeout(callback, delayMs);
   };
+
+  const handleCloseModal = useCallback(() => {
+    setActiveModal(null);
+  }, []);
 
   const handleShareInvite = async () => {
     const origin =
@@ -101,8 +125,14 @@ export function ActionCardGrid() {
 
         {/* Join Meeting — Zoom Blue (#0E71EB) */}
         <button
+          ref={joinButtonRef}
           type="button"
-          onClick={() => handlePlaceholderClick("Join Meeting")}
+          aria-haspopup="dialog"
+          aria-expanded={activeModal === "join"}
+          onClick={() => {
+            setFeedback(null);
+            setActiveModal("join");
+          }}
           className="group flex min-h-[124px] flex-col items-start justify-between rounded-2xl bg-zoom-blue p-4 text-left text-white shadow-xs transition-colors hover:bg-zoom-blue-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zoom-blue"
         >
           <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-white/15">
@@ -118,8 +148,14 @@ export function ActionCardGrid() {
 
         {/* Schedule — Zoom Blue (#0E71EB) */}
         <button
+          ref={scheduleButtonRef}
           type="button"
-          onClick={() => handlePlaceholderClick("Schedule Meeting")}
+          aria-haspopup="dialog"
+          aria-expanded={activeModal === "schedule"}
+          onClick={() => {
+            setFeedback(null);
+            setActiveModal("schedule");
+          }}
           className="group flex min-h-[124px] flex-col items-start justify-between rounded-2xl bg-zoom-blue p-4 text-left text-white shadow-xs transition-colors hover:bg-zoom-blue-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zoom-blue"
         >
           <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-white/15">
@@ -172,6 +208,20 @@ export function ActionCardGrid() {
           {feedback.message}
         </p>
       )}
+
+      <JoinMeetingModal
+        isOpen={activeModal === "join"}
+        onClose={handleCloseModal}
+        returnFocusTo={joinButtonRef}
+        onValidatedSubmit={onJoinValidated}
+      />
+
+      <ScheduleMeetingModal
+        isOpen={activeModal === "schedule"}
+        onClose={handleCloseModal}
+        returnFocusTo={scheduleButtonRef}
+        onValidatedSubmit={onScheduleValidated}
+      />
     </section>
   );
 }
