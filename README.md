@@ -2,7 +2,7 @@
 
 A full-stack Zoom-inspired video conferencing web application built with **Next.js (App Router)**, **FastAPI**, **WebSockets**, **WebRTC**, and **SQLite**.
 
-> **Status:** Milestone 1 (Issue #1) — Repository foundation and documentation baseline initialized. Application scaffolding and feature modules are implemented sequentially across Milestones 1–6.
+> **Status:** Milestone 1 (Issue #2) — Next.js frontend and FastAPI backend scaffolded with environment configuration and health check.
 
 ---
 
@@ -50,8 +50,8 @@ ZOOM-Clone/
 ├── .github/
 │   └── ISSUE_TEMPLATE/
 │       └── task.md           # Issue specification template
-├── backend/                  # FastAPI + SQLAlchemy backend (scaffolded in Issue #2)
-├── frontend/                 # Next.js App Router frontend (scaffolded in Issue #2)
+├── backend/                  # FastAPI + Pydantic Settings backend (health & CORS)
+├── frontend/                 # Next.js App Router + TypeScript + Tailwind CSS frontend
 ├── docs/
 │   └── architecture.md       # System architecture & signaling specification
 ├── .gitignore
@@ -68,20 +68,27 @@ ZOOM-Clone/
 
 ---
 
-## Planned Local Setup (Available After Issue #2)
+## Local Setup
 
 ### 1. Backend (`backend/`)
 
 ```powershell
 cd backend
-python -m venv .venv
+py -3.12 -m venv .venv
 .venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 Copy-Item .env.example .env
 uvicorn app.main:app --reload --port 8000
 ```
 
-Planned `backend/.env.example` variables:
+Verify the backend health endpoint:
+
+```powershell
+Invoke-RestMethod http://localhost:8000/api/health
+# Expected: @{ status = "ok" }
+```
+
+`backend/.env.example` variables:
 
 ```env
 APP_ENV=development
@@ -98,7 +105,7 @@ Copy-Item .env.example .env.local
 npm run dev
 ```
 
-Planned `frontend/.env.example` variables:
+`frontend/.env.example` variables:
 
 ```env
 NEXT_PUBLIC_API_BASE_URL=http://localhost:8000
