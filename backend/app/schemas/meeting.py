@@ -225,6 +225,10 @@ class MeetingJoinResponse(BaseModel):
     display_name: str
     role: ParticipantRole
     joined_at: datetime
+    participant_token: str = Field(
+        ...,
+        description="One-time connection token required to authenticate WebSocket room signaling.",
+    )
 
 
 class MeetingPublicResponse(BaseModel):

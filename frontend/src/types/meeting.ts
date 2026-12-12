@@ -59,6 +59,7 @@ export interface MeetingJoinResult {
   display_name: string;
   role: ParticipantRole;
   joined_at: string;
+  participant_token?: string;
 }
 
 export interface MeetingListResult {

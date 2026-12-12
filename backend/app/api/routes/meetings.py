@@ -131,7 +131,7 @@ def join_meeting_endpoint(
         Header(alias="X-Host-Token", description=HOST_TOKEN_HEADER_DESC),
     ] = None,
 ) -> MeetingJoinResponse:
-    meeting, participant = meeting_service.join_meeting(
+    meeting, participant, participant_token = meeting_service.join_meeting(
         db, code, payload, host_token=x_host_token
     )
     return MeetingJoinResponse(
@@ -140,6 +140,7 @@ def join_meeting_endpoint(
         display_name=participant.display_name,
         role=ParticipantRole(participant.role),
         joined_at=participant.joined_at,
+        participant_token=participant_token,
     )
 
 

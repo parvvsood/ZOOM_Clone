@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
 
 import { getSessionHostToken, setSessionHostToken } from "./host-token-storage.ts";
+import { getSessionParticipantToken } from "./participant-token-storage.ts";
 import {
   acquireMediaWithFallback,
   classifyMediaError,
@@ -280,8 +281,8 @@ describe("Issue #9 meeting workflow actions", () => {
     }
   });
 
-  it("submits host join with X-Host-Token and guest join without X-Host-Token", async () => {
-    installMockWindowStorage();
+  it("submits host join with X-Host-Token, guest join without X-Host-Token, and stores participant_token in sessionStorage only", async () => {
+    const { wasLocalStorageAccessed } = installMockWindowStorage();
     setSessionHostToken("555-666-7777", "host-secret-999");
 
     const recordedHeaders: Array<string | null> = [];
@@ -293,10 +294,11 @@ describe("Issue #9 meeting workflow actions", () => {
       return new Response(
         JSON.stringify({
           participant_id: token ? 1 : 2,
-          meeting_code: "555-666-7777",
+          meeting_code: token ? "555-666-7777" : "888-999-0000",
           display_name: token ? "Alice Host" : "Bob Guest",
           role: token ? "host" : "participant",
           joined_at: "2026-12-13T10:05:00Z",
+          participant_token: token ? "ws-host-participant-tok" : "ws-guest-participant-tok",
         }),
         { status: 200, headers: { "Content-Type": "application/json" } },
       );
@@ -307,16 +309,27 @@ describe("Issue #9 meeting workflow actions", () => {
     if (hostResult.ok) {
       assert.equal(hostResult.data.role, "host");
       assert.equal(hostResult.data.participant_id, 1);
+      assert.equal(hostResult.data.participant_token, "ws-host-participant-tok");
     }
+    assert.equal(
+      getSessionParticipantToken("555-666-7777"),
+      "ws-host-participant-tok",
+    );
 
-    const guestResult = await submitPreJoinAction("888-999-0000", "Bob Guest");
+    const guestResult = await submitPreJoinAction("8889990000", "Bob Guest");
     assert.equal(guestResult.ok, true);
     if (guestResult.ok) {
       assert.equal(guestResult.data.role, "participant");
       assert.equal(guestResult.data.participant_id, 2);
+      assert.equal(guestResult.data.participant_token, "ws-guest-participant-tok");
     }
+    assert.equal(
+      getSessionParticipantToken("888-999-0000"),
+      "ws-guest-participant-tok",
+    );
 
     assert.deepEqual(recordedHeaders, ["host-secret-999", null]);
+    assert.equal(wasLocalStorageAccessed(), false);
   });
 
   it("surfaces 400, 403, 404, and network failures cleanly on pre-join", async () => {

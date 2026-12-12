@@ -8,6 +8,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine, inspect, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
+from starlette.websockets import WebSocketDisconnect
 
 from app.core import database
 from app.core.database import create_db_engine, get_db
@@ -46,6 +47,8 @@ def test_tables_columns_and_indexes_initialized(db_engine: Engine) -> None:
         "role",
         "joined_at",
         "left_at",
+        "participant_token_hash",
+        "participant_token_expires_at",
     }
 
     meeting_indexes = inspector.get_indexes("meetings")
@@ -298,3 +301,149 @@ def test_fastapi_lifespan_initializes_database_and_health(tmp_path: Path) -> Non
         assert {"meetings", "participants"}.issubset(tables)
     finally:
         test_engine.dispose()
+
+
+def test_existing_legacy_sqlite_db_upgrades_safely_and_preserves_records(
+    tmp_path: Path,
+) -> None:
+    """Pre-existing SQLite DBs missing participant token columns upgrade safely."""
+    legacy_db_file = tmp_path / "legacy_zoom_clone.db"
+    legacy_engine = create_db_engine(f"sqlite:///{legacy_db_file}")
+
+    try:
+        with legacy_engine.begin() as conn:
+            conn.execute(
+                text(
+                    """
+                    CREATE TABLE meetings (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        meeting_code VARCHAR(12) NOT NULL UNIQUE,
+                        title VARCHAR(200) NOT NULL,
+                        description TEXT,
+                        scheduled_at DATETIME NOT NULL,
+                        duration_minutes INTEGER NOT NULL,
+                        status VARCHAR(20) NOT NULL,
+                        host_name VARCHAR(100) NOT NULL,
+                        host_token_hash VARCHAR(64) NOT NULL,
+                        created_at DATETIME NOT NULL,
+                        started_at DATETIME,
+                        ended_at DATETIME
+                    )
+                    """
+                )
+            )
+            conn.execute(
+                text(
+                    """
+                    CREATE TABLE participants (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT,
+                        meeting_id INTEGER NOT NULL REFERENCES meetings(id) ON DELETE CASCADE,
+                        display_name VARCHAR(100) NOT NULL,
+                        role VARCHAR(20) NOT NULL,
+                        joined_at DATETIME NOT NULL,
+                        left_at DATETIME
+                    )
+                    """
+                )
+            )
+            now_iso = datetime.now(timezone.utc).isoformat()
+            conn.execute(
+                text(
+                    """
+                    INSERT INTO meetings (
+                        id, meeting_code, title, description, scheduled_at,
+                        duration_minutes, status, host_name, host_token_hash,
+                        created_at, started_at, ended_at
+                    ) VALUES (
+                        1, '321-654-0987', 'Legacy Active Meeting', 'Before Issue 10',
+                        :now_ts, 30, 'active', 'Legacy Host', :token_hash,
+                        :now_ts, :now_ts, NULL
+                    )
+                    """
+                ),
+                {
+                    "now_ts": now_iso,
+                    "token_hash": hash_host_token("legacy-host-secret"),
+                },
+            )
+            conn.execute(
+                text(
+                    """
+                    INSERT INTO participants (
+                        id, meeting_id, display_name, role, joined_at, left_at
+                    ) VALUES (
+                        10, 1, 'Legacy Guest', 'participant', :now_ts, NULL
+                    )
+                    """
+                ),
+                {"now_ts": now_iso},
+            )
+
+        TestingSessionLocal = sessionmaker(
+            autocommit=False,
+            autoflush=False,
+            bind=legacy_engine,
+        )
+
+        def _override_get_db():
+            db = TestingSessionLocal()
+            try:
+                yield db
+            finally:
+                db.close()
+
+        test_app = create_app(db_engine=legacy_engine)
+        test_app.dependency_overrides[get_db] = _override_get_db
+
+        with TestClient(test_app) as client:
+            upgraded_cols = {
+                col["name"] for col in inspect(legacy_engine).get_columns("participants")
+            }
+            assert "participant_token_hash" in upgraded_cols
+            assert "participant_token_expires_at" in upgraded_cols
+
+            # Existing meeting & participant rows remain intact
+            detail = client.get("/api/meetings/321-654-0987")
+            assert detail.status_code == 200
+            detail_json = detail.json()
+            assert detail_json["title"] == "Legacy Active Meeting"
+            assert len(detail_json["participants"]) == 1
+            assert detail_json["participants"][0]["display_name"] == "Legacy Guest"
+
+            # Joining on upgraded DB issues a new participant_token cleanly
+            new_join = client.post(
+                "/api/meetings/321-654-0987/join",
+                json={"display_name": "Upgraded Guest"},
+            )
+            assert new_join.status_code == 200
+            joined = new_join.json()
+            assert len(joined["participant_token"]) >= 32
+
+            with client.websocket_connect("/ws/rooms/321-654-0987") as ws:
+                ws.send_json(
+                    {
+                        "type": "authenticate",
+                        "participant_id": joined["participant_id"],
+                        "participant_token": joined["participant_token"],
+                    }
+                )
+                assert ws.receive_json()["type"] == "room_state"
+
+            # Legacy row without participant_token_hash is safely denied WS access
+            with client.websocket_connect("/ws/rooms/321-654-0987") as legacy_ws:
+                legacy_ws.send_json(
+                    {
+                        "type": "authenticate",
+                        "participant_id": 10,
+                        "participant_token": "forged-token",
+                    }
+                )
+                err = legacy_ws.receive_json()
+                assert err["code"] == "token_revoked"
+                with pytest.raises(WebSocketDisconnect) as exc_info:
+                    legacy_ws.receive_json()
+                assert exc_info.value.code == 4403
+
+        test_app.dependency_overrides.clear()
+    finally:
+        legacy_engine.dispose()

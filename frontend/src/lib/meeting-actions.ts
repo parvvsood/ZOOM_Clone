@@ -16,6 +16,10 @@ import {
   setSessionHostToken,
 } from "./host-token-storage.ts";
 import {
+  clearSessionParticipantToken,
+  setSessionParticipantToken,
+} from "./participant-token-storage.ts";
+import {
   type ValidatedScheduleMeeting,
   normalizeMeetingCode,
   validateDisplayName,
@@ -148,6 +152,9 @@ export async function submitPreJoinAction(
       { display_name: nameCheck.value },
       hostToken ?? undefined,
     );
+    if (joined.participant_token) {
+      setSessionParticipantToken(joined.meeting_code, joined.participant_token);
+    }
     return { ok: true, data: joined };
   } catch (error) {
     if (error instanceof ApiError) {
@@ -176,11 +183,14 @@ export async function startScheduledMeetingAction(
   }
 
   try {
-    await joinMeeting(
+    const started = await joinMeeting(
       meeting.meetingCode,
       { display_name: meeting.hostName },
       hostToken,
     );
+    if (started.participant_token) {
+      setSessionParticipantToken(started.meeting_code, started.participant_token);
+    }
     return {
       ok: true,
       message: `Meeting "${meeting.title}" (${meeting.meetingCode}) is now active.`,
@@ -208,6 +218,7 @@ export async function endHostedMeetingAction(
   try {
     await endMeeting(meeting.meetingCode, hostToken);
     clearSessionHostToken(meeting.meetingCode);
+    clearSessionParticipantToken(meeting.meetingCode);
     return {
       ok: true,
       message: `Meeting "${meeting.title}" (${meeting.meetingCode}) has ended.`,

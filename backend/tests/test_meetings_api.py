@@ -49,6 +49,8 @@ def _assert_no_token_leak(payload: dict) -> None:
     assert "host_token_hash" not in payload
     assert "host_token" not in payload
     assert "host_token_hash" not in serialized
+    assert "participant_token_hash" not in serialized
+    assert "participant_token" not in serialized
 
 
 def test_create_instant_meeting_returns_one_time_token_and_stores_hash(
@@ -325,10 +327,12 @@ def test_join_meeting_creates_participant_and_validates_state(
         headers={"X-Host-Token": host_token},
     )
     assert host_join.status_code == 200
-    assert host_join.json()["role"] == "host"
-    assert host_join.json()["display_name"] == "Host User"
+    host_data = host_join.json()
+    assert host_data["role"] == "host"
+    assert host_data["display_name"] == "Host User"
+    assert len(host_data["participant_token"]) >= 32
 
-    # Valid guest join -> participant role
+    # Valid guest join -> participant role + hashed participant token persisted
     guest_join = api_client.post(
         f"/api/meetings/{code}/join",
         json={"display_name": "  Alex Rivera  "},
@@ -338,7 +342,15 @@ def test_join_meeting_creates_participant_and_validates_state(
     assert guest_data["role"] == "participant"
     assert guest_data["display_name"] == "Alex Rivera"
     assert guest_data["meeting_code"] == code
+    assert len(guest_data["participant_token"]) >= 32
     assert db_session.query(Participant).count() == 2
+
+    guest_row = db_session.query(Participant).filter_by(id=guest_data["participant_id"]).one()
+    assert guest_row.participant_token_hash == hash_host_token(guest_data["participant_token"])
+    assert guest_row.participant_token_hash != guest_data["participant_token"]
+    assert guest_row.participant_token_expires_at is not None
+    assert guest_data["participant_token"] not in repr(guest_row)
+    assert guest_row.participant_token_hash not in repr(guest_row)
 
     # Details endpoint reflects participants without leaking token
     detail = api_client.get(f"/api/meetings/{code}").json()
