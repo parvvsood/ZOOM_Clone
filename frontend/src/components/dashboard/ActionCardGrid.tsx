@@ -1,0 +1,172 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import { Calendar, Check, PlusSquare, Share2, Video } from "lucide-react";
+
+import { QUICK_INVITE_CODE, buildJoinInviteUrl } from "@/data/mock-meetings";
+
+type FeedbackState = {
+  message: string;
+  tone: "info" | "success";
+} | null;
+
+export function ActionCardGrid() {
+  const [copiedInvite, setCopiedInvite] = useState(false);
+  const [feedback, setFeedback] = useState<FeedbackState>(null);
+  const resetTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (resetTimerRef.current !== null) {
+        window.clearTimeout(resetTimerRef.current);
+      }
+    };
+  }, []);
+
+  const scheduleReset = (callback: () => void) => {
+    if (resetTimerRef.current !== null) {
+      window.clearTimeout(resetTimerRef.current);
+    }
+    resetTimerRef.current = window.setTimeout(callback, 2500);
+  };
+
+  const handleShareInvite = async () => {
+    const origin =
+      typeof window !== "undefined" ? window.location.origin : undefined;
+    const inviteUrl = buildJoinInviteUrl(QUICK_INVITE_CODE, origin);
+
+    try {
+      await navigator.clipboard.writeText(inviteUrl);
+      setCopiedInvite(true);
+      setFeedback({
+        message: `Invite link copied: ${inviteUrl}`,
+        tone: "success",
+      });
+      scheduleReset(() => {
+        setCopiedInvite(false);
+        setFeedback(null);
+      });
+    } catch {
+      setFeedback({
+        message: `Share URL ready: ${inviteUrl}`,
+        tone: "info",
+      });
+      scheduleReset(() => setFeedback(null));
+    }
+  };
+
+  const handlePlaceholderClick = (label: string) => {
+    setFeedback({
+      message: `${label} workflow will be enabled in upcoming modal and integration issues.`,
+      tone: "info",
+    });
+    scheduleReset(() => setFeedback(null));
+  };
+
+  return (
+    <section
+      aria-labelledby="quick-actions-heading"
+      className="rounded-2xl border border-border-subtle bg-surface p-5 shadow-xs sm:p-6"
+    >
+      <div className="mb-4 flex items-center justify-between gap-2">
+        <h3
+          id="quick-actions-heading"
+          className="text-sm font-semibold text-ink"
+        >
+          Quick Actions
+        </h3>
+        <span className="text-xs text-ink-muted">Instant controls</span>
+      </div>
+
+      <div className="grid grid-cols-2 gap-3.5 sm:grid-cols-4 lg:grid-cols-2">
+        {/* New Meeting — Zoom Orange (#FF742E) */}
+        <button
+          type="button"
+          onClick={() => handlePlaceholderClick("New Meeting")}
+          className="group flex min-h-[124px] flex-col items-start justify-between rounded-2xl bg-zoom-orange p-4 text-left text-white shadow-xs transition-all hover:brightness-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zoom-orange"
+        >
+          <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-white/20">
+            <Video className="h-5 w-5" aria-hidden="true" />
+          </span>
+          <span className="mt-3 block">
+            <span className="block text-sm font-semibold">New Meeting</span>
+            <span className="mt-0.5 block text-xs text-orange-50/90">
+              Instant room
+            </span>
+          </span>
+        </button>
+
+        {/* Join Meeting — Zoom Blue (#0E71EB) */}
+        <button
+          type="button"
+          onClick={() => handlePlaceholderClick("Join Meeting")}
+          className="group flex min-h-[124px] flex-col items-start justify-between rounded-2xl bg-zoom-blue p-4 text-left text-white shadow-xs transition-colors hover:bg-zoom-blue-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zoom-blue"
+        >
+          <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-white/15">
+            <PlusSquare className="h-5 w-5" aria-hidden="true" />
+          </span>
+          <span className="mt-3 block">
+            <span className="block text-sm font-semibold">Join Meeting</span>
+            <span className="mt-0.5 block text-xs text-blue-100">
+              Via ID or link
+            </span>
+          </span>
+        </button>
+
+        {/* Schedule — Zoom Blue (#0E71EB) */}
+        <button
+          type="button"
+          onClick={() => handlePlaceholderClick("Schedule Meeting")}
+          className="group flex min-h-[124px] flex-col items-start justify-between rounded-2xl bg-zoom-blue p-4 text-left text-white shadow-xs transition-colors hover:bg-zoom-blue-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zoom-blue"
+        >
+          <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-white/15">
+            <Calendar className="h-5 w-5" aria-hidden="true" />
+          </span>
+          <span className="mt-3 block">
+            <span className="block text-sm font-semibold">Schedule</span>
+            <span className="mt-0.5 block text-xs text-blue-100">
+              Plan ahead
+            </span>
+          </span>
+        </button>
+
+        {/* Share Invite — Zoom Blue (#0E71EB) with clipboard copy */}
+        <button
+          type="button"
+          onClick={handleShareInvite}
+          className="group flex min-h-[124px] flex-col items-start justify-between rounded-2xl bg-zoom-blue p-4 text-left text-white shadow-xs transition-colors hover:bg-zoom-blue-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zoom-blue"
+        >
+          <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-white/15">
+            {copiedInvite ? (
+              <Check className="h-5 w-5" aria-hidden="true" />
+            ) : (
+              <Share2 className="h-5 w-5" aria-hidden="true" />
+            )}
+          </span>
+          <span className="mt-3 block">
+            <span className="block text-sm font-semibold">
+              {copiedInvite ? "Invite Copied" : "Share Invite"}
+            </span>
+            <span className="mt-0.5 block text-xs text-blue-100">
+              {copiedInvite ? "Ready to paste" : "Copy room URL"}
+            </span>
+          </span>
+        </button>
+      </div>
+
+      {feedback && (
+        <p
+          role="status"
+          aria-live="polite"
+          className={`mt-4 rounded-xl border px-3.5 py-2.5 text-xs font-medium ${
+            feedback.tone === "success"
+              ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+              : "border-border-subtle bg-canvas text-ink-secondary"
+          }`}
+        >
+          {feedback.message}
+        </p>
+      )}
+    </section>
+  );
+}
