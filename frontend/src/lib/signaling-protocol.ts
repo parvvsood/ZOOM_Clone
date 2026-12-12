@@ -42,12 +42,17 @@ export interface MediaStateUpdateOutboundMessage {
   screen_sharing?: boolean;
 }
 
+export interface EndMeetingOutboundMessage {
+  type: "end_meeting";
+}
+
 export type OutboundClientMessage =
   | AuthenticateOutboundMessage
   | WebRTCOfferOutboundMessage
   | WebRTCAnswerOutboundMessage
   | IceCandidateOutboundMessage
-  | MediaStateUpdateOutboundMessage;
+  | MediaStateUpdateOutboundMessage
+  | EndMeetingOutboundMessage;
 
 export interface RoomStateInboundMessage {
   type: "room_state";

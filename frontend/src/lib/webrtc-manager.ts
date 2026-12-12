@@ -1,11 +1,18 @@
-import { getSessionHostToken } from "./host-token-storage.ts";
+import { ApiError, endMeeting } from "./api.ts";
+import {
+  clearSessionHostToken,
+  getSessionHostToken,
+} from "./host-token-storage.ts";
 import {
   type MediaDevicesLike,
   acquireMediaWithFallback,
   stopMediaStream,
 } from "./media-devices.ts";
 import { normalizeMeetingCode } from "./meeting-utils.ts";
-import { getSessionParticipantToken } from "./participant-token-storage.ts";
+import {
+  clearSessionParticipantToken,
+  getSessionParticipantToken,
+} from "./participant-token-storage.ts";
 import { getPreJoinState } from "./prejoin-storage.ts";
 import {
   type AuthenticateOutboundMessage,
@@ -20,6 +27,7 @@ import { buildRoomWebSocketUrl, parseIceServers } from "./webrtc-config.ts";
 export type RTCConnectionState =
   | "idle"
   | "connecting"
+  | "reconnecting"
   | "connected"
   | "disconnected"
   | "error";
@@ -1185,6 +1193,61 @@ export class WebRTCRoomEngine {
     this.isAudioEnabled = false;
     this.isVideoEnabled = false;
     this.isScreenSharing = false;
+  }
+
+  async endMeetingForAll(): Promise<{ ok: boolean; message?: string }> {
+    if (this.disposed) {
+      return { ok: false, message: "Meeting session is already closed." };
+    }
+
+    const creds = this.resolveCredentials();
+    const isHost = Boolean(this.selfPeer?.is_host ?? creds?.role === "host");
+    if (!isHost) {
+      return {
+        ok: false,
+        message: "Only the meeting host can end the meeting for all participants.",
+      };
+    }
+
+    if (this.authenticated && this.ws && this.ws.readyState === WS_READY_OPEN) {
+      this.intentionalClose = true;
+      const sent = this.sendJson({ type: "end_meeting" });
+      if (sent) {
+        this.cleanupAllPeerConnections();
+        this.stopAllLocalMedia();
+        clearSessionHostToken(this.meetingCode);
+        clearSessionParticipantToken(this.meetingCode);
+        this.authenticated = false;
+        this.connectionState = "disconnected";
+        this.emit();
+        return { ok: true };
+      }
+      this.intentionalClose = false;
+    }
+
+    const hostToken = creds?.hostToken ?? getSessionHostToken(this.meetingCode);
+    if (!hostToken) {
+      return {
+        ok: false,
+        message: `Host authorization required: no host token for meeting ${this.meetingCode} is stored in this browser session.`,
+      };
+    }
+
+    try {
+      await endMeeting(this.meetingCode, hostToken);
+      clearSessionHostToken(this.meetingCode);
+      clearSessionParticipantToken(this.meetingCode);
+      this.leaveRoom();
+      return { ok: true };
+    } catch (err) {
+      const message =
+        err instanceof ApiError
+          ? err.message
+          : "Unable to end the meeting right now. Please try again.";
+      this.error = message;
+      this.emit();
+      return { ok: false, message };
+    }
   }
 
   leaveRoom(): void {
