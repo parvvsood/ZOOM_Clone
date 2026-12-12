@@ -29,6 +29,8 @@ export interface UseWebRTCReturn extends WebRTCStateSnapshot {
   startScreenShare: () => Promise<void>;
   stopScreenShare: () => Promise<void>;
   leaveRoom: () => void;
+  endMeetingForAll: () => Promise<{ ok: boolean; message?: string }>;
+  reconnect: () => void;
 }
 
 export function useWebRTC(meetingCode: string): UseWebRTCReturn {
@@ -36,6 +38,7 @@ export function useWebRTC(meetingCode: string): UseWebRTCReturn {
   const [snapshot, setSnapshot] = useState<WebRTCStateSnapshot>(
     INITIAL_WEBRTC_SNAPSHOT,
   );
+  const [reconnectSeq, setReconnectSeq] = useState(0);
   const engineRef = useRef<WebRTCRoomEngine | null>(null);
 
   useEffect(() => {
@@ -44,12 +47,17 @@ export function useWebRTC(meetingCode: string): UseWebRTCReturn {
     }
 
     let cancelled = false;
+    const isReconnecting = reconnectSeq > 0;
     const engine = new WebRTCRoomEngine({
       meetingCode: normalizedCode,
       onStateChange: (nextSnapshot) => {
         queueMicrotask(() => {
           if (!cancelled && engineRef.current === engine) {
-            setSnapshot(nextSnapshot);
+            setSnapshot(
+              isReconnecting && nextSnapshot.connectionState === "connecting"
+                ? { ...nextSnapshot, connectionState: "reconnecting" }
+                : nextSnapshot,
+            );
           }
         });
       },
@@ -73,7 +81,7 @@ export function useWebRTC(meetingCode: string): UseWebRTCReturn {
       }
       engine.dispose();
     };
-  }, [normalizedCode]);
+  }, [normalizedCode, reconnectSeq]);
 
   const toggleAudio = useCallback(async () => {
     await engineRef.current?.toggleAudio();
@@ -95,6 +103,17 @@ export function useWebRTC(meetingCode: string): UseWebRTCReturn {
     engineRef.current?.leaveRoom();
   }, []);
 
+  const endMeetingForAll = useCallback(async () => {
+    if (!engineRef.current) {
+      return { ok: false, message: "No active meeting engine." };
+    }
+    return engineRef.current.endMeetingForAll();
+  }, []);
+
+  const reconnect = useCallback(() => {
+    setReconnectSeq((prev) => prev + 1);
+  }, []);
+
   return {
     ...snapshot,
     toggleAudio,
@@ -102,5 +121,7 @@ export function useWebRTC(meetingCode: string): UseWebRTCReturn {
     startScreenShare,
     stopScreenShare,
     leaveRoom,
+    endMeetingForAll,
+    reconnect,
   };
 }
