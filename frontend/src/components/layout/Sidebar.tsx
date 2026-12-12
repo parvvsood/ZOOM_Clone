@@ -85,7 +85,7 @@ export function Sidebar() {
             GH
             <span
               aria-hidden="true"
-              className="absolute -right-0.5 -bottom-0.5 h-2.5 w-2.5 rounded-full border-2 border-white bg-[var(--status-success)]"
+              className="absolute -right-0.5 -bottom-0.5 h-2.5 w-2.5 rounded-full border-2 border-white bg-status-success"
             />
           </span>
           <span className="hidden min-w-0 lg:flex flex-col">

@@ -53,7 +53,7 @@ export function TopHeader({
         <div className="hidden sm:flex items-center gap-2 rounded-full border border-border-subtle bg-canvas px-3 py-1.5 text-xs font-medium text-ink-secondary">
           <span
             aria-hidden="true"
-            className="h-2 w-2 rounded-full bg-[var(--status-success)]"
+            className="h-2 w-2 rounded-full bg-status-success"
           />
           <span>Ready</span>
         </div>
