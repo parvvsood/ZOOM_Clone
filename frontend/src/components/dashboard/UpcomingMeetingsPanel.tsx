@@ -1,21 +1,24 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Calendar, Check, Clock, Copy, Play, Video } from "lucide-react";
+import { Calendar, Check, Clock, Copy, Play, Square, Video } from "lucide-react";
 
-import { buildJoinInviteUrl } from "@/data/mock-meetings";
 import { copyTextToClipboard } from "@/lib/clipboard";
 import {
   formatDurationMinutes,
   formatMeetingDate,
   formatMeetingTime,
 } from "@/lib/format-meeting";
+import { buildJoinInviteUrl } from "@/lib/meeting-utils";
 import type { MeetingSummary } from "@/types/meeting";
 import { EmptyMeetingsState, MeetingListSkeleton } from "./MeetingPanelStates";
 
 interface UpcomingMeetingsPanelProps {
   meetings: readonly MeetingSummary[];
   isLoading?: boolean;
+  pendingCode?: string | null;
+  onStartMeeting?: (meeting: MeetingSummary) => void;
+  onEndMeeting?: (meeting: MeetingSummary) => void;
 }
 
 type CopyBannerState = {
@@ -26,6 +29,9 @@ type CopyBannerState = {
 export function UpcomingMeetingsPanel({
   meetings,
   isLoading = false,
+  pendingCode = null,
+  onStartMeeting,
+  onEndMeeting,
 }: UpcomingMeetingsPanelProps) {
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [copyBanner, setCopyBanner] = useState<CopyBannerState>(null);
@@ -122,6 +128,7 @@ export function UpcomingMeetingsPanel({
           {meetings.map((meeting) => {
             const isLive = meeting.status === "active";
             const isCopied = copiedId === meeting.id;
+            const isPending = pendingCode === meeting.meetingCode;
 
             return (
               <li
@@ -194,24 +201,36 @@ export function UpcomingMeetingsPanel({
                       )}
                     </button>
 
-                    <button
-                      type="button"
-                      disabled
-                      title="Available once meeting room workflow is connected"
-                      className="inline-flex cursor-not-allowed items-center gap-1.5 rounded-lg bg-zoom-blue/70 px-3 py-1.5 text-xs font-semibold text-white opacity-80"
-                    >
-                      {isLive ? (
-                        <>
-                          <Video className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>Join</span>
-                        </>
-                      ) : (
-                        <>
-                          <Play className="h-3.5 w-3.5" aria-hidden="true" />
-                          <span>Start</span>
-                        </>
-                      )}
-                    </button>
+                    {!isLive && onStartMeeting && (
+                      <button
+                        type="button"
+                        disabled={isPending}
+                        onClick={() => onStartMeeting(meeting)}
+                        className="inline-flex items-center gap-1.5 rounded-lg bg-zoom-blue px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-zoom-blue-hover disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zoom-blue"
+                      >
+                        <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>{isPending ? "Starting..." : "Start"}</span>
+                      </button>
+                    )}
+
+                    {isLive && (
+                      <span className="inline-flex items-center gap-1.5 rounded-lg bg-zoom-blue/15 px-3 py-1.5 text-xs font-semibold text-zoom-blue">
+                        <Video className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>Active</span>
+                      </span>
+                    )}
+
+                    {onEndMeeting && (
+                      <button
+                        type="button"
+                        disabled={isPending}
+                        onClick={() => onEndMeeting(meeting)}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-rose-200 bg-rose-50 px-3 py-1.5 text-xs font-semibold text-rose-700 transition-colors hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-status-danger"
+                      >
+                        <Square className="h-3 w-3" aria-hidden="true" />
+                        <span>{isPending ? "Ending..." : "End"}</span>
+                      </button>
+                    )}
                   </div>
                 </div>
               </li>

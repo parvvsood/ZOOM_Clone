@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --test src/lib/meeting-utils.test.ts"
+    "test": "node --test src/lib/meeting-utils.test.ts src/lib/api.test.ts src/lib/dashboard-integration.test.ts"
   },
   "dependencies": {
     "lucide-react": "^1.91.0",

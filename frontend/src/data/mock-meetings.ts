@@ -31,7 +31,6 @@ export function createMockUpcomingMeetings(
       durationMinutes: 45,
       status: "active",
       hostName: "Parv Sood",
-      participantCount: 4,
     },
     {
       id: "mtg-up-2",
@@ -68,7 +67,6 @@ export function createMockRecentMeetings(
       durationMinutes: 50,
       status: "ended",
       hostName: "Parv Sood",
-      participantCount: 6,
     },
     {
       id: "mtg-rec-2",
@@ -78,15 +76,6 @@ export function createMockRecentMeetings(
       durationMinutes: 25,
       status: "ended",
       hostName: "Rohan Mehta",
-      participantCount: 3,
     },
   ];
-}
-
-export function buildJoinInviteUrl(meetingCode: string, origin?: string): string {
-  const baseUrl =
-    origin && origin.length > 0
-      ? origin
-      : process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
-  return `${baseUrl.replace(/\/+$/, "")}/join/${meetingCode}`;
 }
