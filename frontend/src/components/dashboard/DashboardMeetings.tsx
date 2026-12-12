@@ -3,11 +3,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertCircle, RefreshCw } from "lucide-react";
 
-import { ApiError, endMeeting, getMeetings, joinMeeting } from "@/lib/api";
+import { ApiError, getMeetings } from "@/lib/api";
 import {
-  clearSessionHostToken,
-  getSessionHostToken,
-} from "@/lib/host-token-storage";
+  type MeetingActionResult,
+  endHostedMeetingAction,
+  startScheduledMeetingAction,
+} from "@/lib/meeting-actions";
 import {
   type MeetingSummary,
   mapMeetingRecordToSummary,
@@ -34,6 +35,7 @@ export function DashboardMeetings() {
 
   const isMountedRef = useRef(true);
   const activeFetchControllerRef = useRef<AbortController | null>(null);
+  const pendingActionRef = useRef(false);
 
   const loadMeetings = useCallback(async () => {
     activeFetchControllerRef.current?.abort();
@@ -120,85 +122,49 @@ export function DashboardMeetings() {
     };
   }, []);
 
-  const handleStartMeeting = async (meeting: MeetingSummary) => {
-    const hostToken = getSessionHostToken(meeting.meetingCode);
-    if (!hostToken) {
-      setActionBanner({
-        message: `Host token for meeting ${meeting.meetingCode} is not present in this browser session. Host authorization is required to start a scheduled meeting.`,
-        tone: "error",
-      });
+  const executeMeetingAction = async (
+    meeting: MeetingSummary,
+    runner: (target: MeetingSummary) => Promise<MeetingActionResult>,
+  ) => {
+    if (pendingActionRef.current) {
       return;
     }
 
+    pendingActionRef.current = true;
     setPendingCode(meeting.meetingCode);
     setActionBanner(null);
 
     try {
-      await joinMeeting(
-        meeting.meetingCode,
-        { display_name: meeting.hostName },
-        hostToken,
-      );
+      const result = await runner(meeting);
       if (!isMountedRef.current) {
         return;
       }
-      await loadMeetings();
-      if (!isMountedRef.current) {
-        return;
+
+      if (result.ok) {
+        await loadMeetings();
+        if (!isMountedRef.current) {
+          return;
+        }
       }
+
       setActionBanner({
-        message: `Meeting "${meeting.title}" (${meeting.meetingCode}) is now active.`,
-        tone: "success",
+        message: result.message,
+        tone: result.ok ? "success" : "error",
       });
-    } catch (error) {
-      if (!isMountedRef.current) {
-        return;
-      }
-      const message =
-        error instanceof ApiError
-          ? error.message
-          : "Failed to start meeting. Please try again.";
-      setActionBanner({ message, tone: "error" });
     } finally {
+      pendingActionRef.current = false;
       if (isMountedRef.current) {
         setPendingCode(null);
       }
     }
   };
 
-  const handleEndMeeting = async (meeting: MeetingSummary) => {
-    const hostToken = getSessionHostToken(meeting.meetingCode) ?? "";
-    setPendingCode(meeting.meetingCode);
-    setActionBanner(null);
+  const handleStartMeeting = async (meeting: MeetingSummary) => {
+    await executeMeetingAction(meeting, startScheduledMeetingAction);
+  };
 
-    try {
-      await endMeeting(meeting.meetingCode, hostToken);
-      clearSessionHostToken(meeting.meetingCode);
-      if (!isMountedRef.current) {
-        return;
-      }
-      await loadMeetings();
-      if (!isMountedRef.current) {
-        return;
-      }
-      setActionBanner({
-        message: `Meeting "${meeting.title}" (${meeting.meetingCode}) has ended.`,
-        tone: "success",
-      });
-    } catch (error) {
-      if (!isMountedRef.current) {
-        return;
-      }
-      const message =
-        error instanceof ApiError
-          ? error.message
-          : "Failed to end meeting. Please try again.";
-      setActionBanner({ message, tone: "error" });
-    } finally {
-      if (isMountedRef.current) {
-        setPendingCode(null);
-      }
-    }
+  const handleEndMeeting = async (meeting: MeetingSummary) => {
+    await executeMeetingAction(meeting, endHostedMeetingAction);
   };
 
   const activeMeeting = recentMeetings.find((m) => m.status === "active");
