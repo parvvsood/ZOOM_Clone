@@ -176,11 +176,19 @@ class Participant(Base):
         UTCDateTime,
         nullable=True,
     )
+    participant_token_hash: Mapped[str | None] = mapped_column(
+        String(64),
+        nullable=True,
+    )
+    participant_token_expires_at: Mapped[datetime | None] = mapped_column(
+        UTCDateTime,
+        nullable=True,
+    )
 
     meeting: Mapped["Meeting"] = relationship(back_populates="participants")
 
     def __repr__(self) -> str:
         return (
             f"<Participant id={self.id!r} meeting_id={self.meeting_id!r} "
-            f"role={self.role!r}>"
+            f"role={self.role!r} participant_token_hash='[REDACTED]'>"
         )

@@ -10,6 +10,7 @@ WS_CLOSE_INVALID_HANDSHAKE = 4400
 WS_CLOSE_UNAUTHORIZED = 4401
 WS_CLOSE_FORBIDDEN = 4403
 WS_CLOSE_NOT_FOUND = 4404
+WS_CLOSE_ALREADY_CONNECTED = 4409
 
 
 class AuthenticateMessage(BaseModel):
@@ -19,6 +20,7 @@ class AuthenticateMessage(BaseModel):
 
     type: Literal["authenticate"]
     participant_id: int = Field(..., gt=0)
+    participant_token: str | None = Field(default=None, min_length=1, max_length=512)
     host_token: str | None = Field(default=None, min_length=1, max_length=512)
     audio_enabled: bool = False
     video_enabled: bool = False

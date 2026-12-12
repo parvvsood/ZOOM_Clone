@@ -2,6 +2,7 @@
 
 import re
 import secrets
+from datetime import timedelta
 
 from fastapi import HTTPException, status
 from sqlalchemy import and_, func, or_, select, update
@@ -181,8 +182,8 @@ def join_meeting(
     raw_code: str,
     payload: MeetingJoinRequest,
     host_token: str | None = None,
-) -> tuple[Meeting, Participant]:
-    """Validate meeting availability and register a new participant."""
+) -> tuple[Meeting, Participant, str]:
+    """Validate meeting availability, register participant, and issue WS token."""
     meeting = get_meeting_by_code(db, raw_code)
 
     if meeting.status == MeetingStatus.ENDED.value:
@@ -191,6 +192,7 @@ def join_meeting(
             detail="Cannot join a meeting that has already ended.",
         )
 
+    now = utc_now()
     role = ParticipantRole.PARTICIPANT.value
     if host_token is not None:
         if not host_token.strip() or not verify_host_token(
@@ -203,18 +205,27 @@ def join_meeting(
         role = ParticipantRole.HOST.value
         if meeting.status == MeetingStatus.SCHEDULED.value:
             meeting.status = MeetingStatus.ACTIVE.value
-            meeting.started_at = utc_now()
+            meeting.started_at = now
+
+    raw_participant_token = generate_host_token()
+    token_ttl = max(
+        timedelta(hours=12),
+        timedelta(minutes=meeting.duration_minutes * 2),
+    )
 
     participant = Participant(
         meeting_id=meeting.id,
         display_name=payload.display_name,
         role=role,
+        joined_at=now,
+        participant_token_hash=hash_host_token(raw_participant_token),
+        participant_token_expires_at=now + token_ttl,
     )
     db.add(participant)
     db.commit()
     db.refresh(participant)
     db.refresh(meeting)
-    return meeting, participant
+    return meeting, participant, raw_participant_token
 
 
 def finalize_ended_meeting(db: Session, meeting: Meeting) -> Meeting:
@@ -231,8 +242,12 @@ def finalize_ended_meeting(db: Session, meeting: Meeting) -> Meeting:
 
     db.execute(
         update(Participant)
-        .where(Participant.meeting_id == meeting.id, Participant.left_at.is_(None))
-        .values(left_at=now)
+        .where(Participant.meeting_id == meeting.id)
+        .values(
+            left_at=func.coalesce(Participant.left_at, now),
+            participant_token_hash=None,
+            participant_token_expires_at=now,
+        )
     )
 
     db.commit()
@@ -245,16 +260,19 @@ def mark_participant_left(
     meeting_id: int,
     participant_id: int,
 ) -> None:
-    """Set left_at on a participant record when removed from the meeting."""
+    """Set left_at and revoke the participant connection token on removal."""
     now = utc_now()
     db.execute(
         update(Participant)
         .where(
             Participant.id == participant_id,
             Participant.meeting_id == meeting_id,
-            Participant.left_at.is_(None),
         )
-        .values(left_at=now)
+        .values(
+            left_at=func.coalesce(Participant.left_at, now),
+            participant_token_hash=None,
+            participant_token_expires_at=now,
+        )
     )
     db.commit()
 

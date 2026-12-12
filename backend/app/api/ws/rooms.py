@@ -14,14 +14,21 @@ from starlette.concurrency import run_in_threadpool
 
 from app.core.database import get_db
 from app.core.security import verify_host_token
-from app.models.meeting import Meeting, MeetingStatus, Participant, ParticipantRole
+from app.models.meeting import (
+    Meeting,
+    MeetingStatus,
+    Participant,
+    ParticipantRole,
+    utc_now,
+)
 from app.schemas.signaling import (
     INBOUND_SIGNALING_ADAPTER,
+    WS_CLOSE_ALREADY_CONNECTED,
     WS_CLOSE_FORBIDDEN,
     WS_CLOSE_INVALID_HANDSHAKE,
     WS_CLOSE_MEETING_ENDED,
-    WS_CLOSE_NORMAL,
     WS_CLOSE_NOT_FOUND,
+    WS_CLOSE_UNAUTHORIZED,
     AuthenticateMessage,
     EndMeetingMessage,
     IceCandidateMessage,
@@ -34,7 +41,11 @@ from app.schemas.signaling import (
     WebRTCOfferMessage,
 )
 from app.services import meeting_service
-from app.services.signaling_manager import PeerConnectionState, SignalingManager
+from app.services.signaling_manager import (
+    ParticipantAlreadyConnectedError,
+    PeerConnectionState,
+    SignalingManager,
+)
 
 router = APIRouter(tags=["signaling"])
 
@@ -165,12 +176,31 @@ def _verify_ws_participant(
             None,
         )
 
-    cleaned_token = auth.host_token.strip() if auth.host_token is not None else None
+    if (
+        participant.participant_token_expires_at is not None
+        and participant.participant_token_expires_at <= utc_now()
+    ):
+        return (
+            False,
+            WS_CLOSE_UNAUTHORIZED,
+            "token_expired",
+            "Participant connection token has expired.",
+            None,
+            False,
+            None,
+        )
+
+    cleaned_host_token = (
+        auth.host_token.strip() if auth.host_token is not None else None
+    )
+    cleaned_participant_token = (
+        auth.participant_token.strip() if auth.participant_token is not None else None
+    )
     is_host = False
 
     if participant.role == ParticipantRole.HOST.value:
-        if not cleaned_token or not verify_host_token(
-            cleaned_token, meeting.host_token_hash
+        if not cleaned_host_token or not verify_host_token(
+            cleaned_host_token, meeting.host_token_hash
         ):
             return (
                 False,
@@ -181,16 +211,63 @@ def _verify_ws_participant(
                 False,
                 None,
             )
+        if auth.participant_token is not None:
+            if (
+                not participant.participant_token_hash
+                or not cleaned_participant_token
+                or not verify_host_token(
+                    cleaned_participant_token, participant.participant_token_hash
+                )
+            ):
+                return (
+                    False,
+                    WS_CLOSE_FORBIDDEN,
+                    "forbidden",
+                    "Invalid participant connection token.",
+                    None,
+                    False,
+                    None,
+                )
         is_host = True
-    elif auth.host_token is not None:
-        if not cleaned_token or not verify_host_token(
-            cleaned_token, meeting.host_token_hash
+    else:
+        if auth.host_token is not None:
+            return (
+                False,
+                WS_CLOSE_FORBIDDEN,
+                "forbidden",
+                "Participants cannot authenticate with host credentials.",
+                None,
+                False,
+                None,
+            )
+        if not participant.participant_token_hash:
+            return (
+                False,
+                WS_CLOSE_FORBIDDEN,
+                "token_revoked",
+                "Participant connection token is no longer valid.",
+                None,
+                False,
+                None,
+            )
+        if not cleaned_participant_token:
+            return (
+                False,
+                WS_CLOSE_UNAUTHORIZED,
+                "missing_token",
+                "A valid participant connection token is required.",
+                None,
+                False,
+                None,
+            )
+        if not verify_host_token(
+            cleaned_participant_token, participant.participant_token_hash
         ):
             return (
                 False,
                 WS_CLOSE_FORBIDDEN,
                 "forbidden",
-                "Invalid host authorization token.",
+                "Invalid participant connection token.",
                 None,
                 False,
                 None,
@@ -616,9 +693,18 @@ async def room_signaling_websocket(websocket: WebSocket, code: str) -> None:
     manager = _get_manager(websocket)
 
     try:
-        existing_peers, replaced_peer = await manager.register_peer(
-            normalized_code, peer
+        existing_peers = await manager.register_peer(normalized_code, peer)
+    except ParticipantAlreadyConnectedError:
+        await _send_error(
+            websocket,
+            "already_connected",
+            "This participant already has an active WebSocket connection.",
         )
+        await websocket.close(
+            code=WS_CLOSE_ALREADY_CONNECTED,
+            reason="Participant already connected.",
+        )
+        return
     except RuntimeError:
         await _send_error(
             websocket,
@@ -630,15 +716,6 @@ async def room_signaling_websocket(websocket: WebSocket, code: str) -> None:
             reason="Meeting is ending.",
         )
         return
-
-    if replaced_peer is not None:
-        try:
-            await replaced_peer.websocket.close(
-                code=WS_CLOSE_NORMAL,
-                reason="Superseded by a newer connection for this participant.",
-            )
-        except Exception:
-            pass
 
     try:
         await websocket.send_json(

@@ -14,6 +14,10 @@ from uuid import uuid4
 from fastapi import WebSocket
 
 
+class ParticipantAlreadyConnectedError(Exception):
+    """Raised when an active participant already holds a room WebSocket."""
+
+
 @dataclass(slots=True)
 class PeerConnectionState:
     """In-memory representation of a single authenticated WebSocket peer."""
@@ -73,8 +77,8 @@ class SignalingManager:
         self,
         meeting_code: str,
         peer: PeerConnectionState,
-    ) -> tuple[list[dict[str, Any]], PeerConnectionState | None]:
-        """Register a peer in a room and return existing peers plus any replaced session."""
+    ) -> list[dict[str, Any]]:
+        """Register an authenticated peer in a room, rejecting duplicate active sessions."""
         async with self._lock:
             room = self._rooms.get(meeting_code)
             if room is None:
@@ -83,14 +87,17 @@ class SignalingManager:
             elif room.ending:
                 raise RuntimeError("Meeting is currently ending.")
 
-            replaced_peer = room.peers.get(peer.participant_id)
+            if peer.participant_id in room.peers:
+                raise ParticipantAlreadyConnectedError(
+                    f"Participant {peer.participant_id} is already connected."
+                )
+
             existing_peers = [
                 existing.to_public_dict()
-                for pid, existing in room.peers.items()
-                if pid != peer.participant_id
+                for existing in room.peers.values()
             ]
             room.peers[peer.participant_id] = peer
-            return existing_peers, replaced_peer
+            return existing_peers
 
     async def unregister_peer(
         self,

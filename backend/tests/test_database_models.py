@@ -46,6 +46,8 @@ def test_tables_columns_and_indexes_initialized(db_engine: Engine) -> None:
         "role",
         "joined_at",
         "left_at",
+        "participant_token_hash",
+        "participant_token_expires_at",
     }
 
     meeting_indexes = inspector.get_indexes("meetings")
