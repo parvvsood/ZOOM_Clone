@@ -1,11 +1,27 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Calendar, Check, PlusSquare, Share2, Video } from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import {
+  Calendar,
+  Check,
+  CheckCircle2,
+  Copy,
+  ExternalLink,
+  PlusSquare,
+  Share2,
+  Video,
+  X,
+} from "lucide-react";
 
 import { JoinMeetingModal } from "@/components/modals/JoinMeetingModal";
-import { ScheduleMeetingModal } from "@/components/modals/ScheduleMeetingModal";
+import {
+  ScheduleMeetingModal,
+  type ScheduledMeetingCreated,
+} from "@/components/modals/ScheduleMeetingModal";
 import { copyTextToClipboard } from "@/lib/clipboard";
+import { createInstantMeetingAction } from "@/lib/meeting-actions";
 import {
   type ValidatedJoinMeeting,
   type ValidatedScheduleMeeting,
@@ -23,18 +39,28 @@ interface ActionCardGridProps {
   quickInviteCode?: string | null;
   onJoinValidated?: (data: ValidatedJoinMeeting) => void;
   onScheduleValidated?: (data: ValidatedScheduleMeeting) => void;
+  onMeetingScheduled?: (
+    created: ScheduledMeetingCreated,
+  ) => Promise<void> | void;
 }
 
 export function ActionCardGrid({
   quickInviteCode = null,
   onJoinValidated,
   onScheduleValidated,
+  onMeetingScheduled,
 }: ActionCardGridProps = {}) {
+  const router = useRouter();
   const [activeModal, setActiveModal] = useState<ActiveModal>(null);
   const [copiedInvite, setCopiedInvite] = useState(false);
+  const [isCreatingInstant, setIsCreatingInstant] = useState(false);
   const [feedback, setFeedback] = useState<FeedbackState>(null);
+  const [scheduledSummary, setScheduledSummary] =
+    useState<ScheduledMeetingCreated | null>(null);
+  const [copiedSummaryLink, setCopiedSummaryLink] = useState(false);
 
   const resetTimerRef = useRef<number | null>(null);
+  const creatingInstantRef = useRef(false);
   const joinButtonRef = useRef<HTMLButtonElement>(null);
   const scheduleButtonRef = useRef<HTMLButtonElement>(null);
 
@@ -56,6 +82,57 @@ export function ActionCardGrid({
   const handleCloseModal = useCallback(() => {
     setActiveModal(null);
   }, []);
+
+  const handleNewMeeting = async () => {
+    if (creatingInstantRef.current) {
+      return;
+    }
+
+    creatingInstantRef.current = true;
+    setIsCreatingInstant(true);
+    setFeedback(null);
+
+    try {
+      const result = await createInstantMeetingAction();
+      if (!result.ok) {
+        setFeedback({ message: result.message, tone: "error" });
+        scheduleReset(() => setFeedback(null), 5000);
+        return;
+      }
+
+      router.push(`/join/${result.meetingCode}`);
+    } finally {
+      creatingInstantRef.current = false;
+      setIsCreatingInstant(false);
+    }
+  };
+
+  const handleMeetingScheduled = async (created: ScheduledMeetingCreated) => {
+    setScheduledSummary(created);
+    setCopiedSummaryLink(false);
+    await onMeetingScheduled?.(created);
+  };
+
+  const handleCopyScheduledInvite = async () => {
+    if (!scheduledSummary) {
+      return;
+    }
+    const origin =
+      typeof window !== "undefined" ? window.location.origin : undefined;
+    const inviteUrl = buildJoinInviteUrl(scheduledSummary.meetingCode, origin);
+
+    const { ok } = await copyTextToClipboard(inviteUrl);
+    if (ok) {
+      setCopiedSummaryLink(true);
+      scheduleReset(() => setCopiedSummaryLink(false), 2500);
+      return;
+    }
+
+    setFeedback({
+      message: `Unable to access clipboard. Copy invite manually: ${inviteUrl}`,
+      tone: "error",
+    });
+  };
 
   const handleShareInvite = async () => {
     if (!quickInviteCode) {
@@ -95,13 +172,12 @@ export function ActionCardGrid({
     scheduleReset(() => setFeedback(null), 5000);
   };
 
-  const handlePlaceholderClick = (label: string) => {
-    setFeedback({
-      message: `${label} workflow will be enabled in upcoming modal and integration issues.`,
-      tone: "info",
-    });
-    scheduleReset(() => setFeedback(null));
-  };
+  const scheduledShareUrl = scheduledSummary
+    ? buildJoinInviteUrl(
+        scheduledSummary.meetingCode,
+        typeof window !== "undefined" ? window.location.origin : undefined,
+      )
+    : null;
 
   return (
     <section
@@ -122,16 +198,19 @@ export function ActionCardGrid({
         {/* New Meeting — Zoom Orange (#FF742E) */}
         <button
           type="button"
-          onClick={() => handlePlaceholderClick("New Meeting")}
-          className="group flex min-h-[124px] flex-col items-start justify-between rounded-2xl bg-zoom-orange p-4 text-left text-white shadow-xs transition-all hover:brightness-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zoom-orange"
+          disabled={isCreatingInstant}
+          onClick={() => void handleNewMeeting()}
+          className="group flex min-h-[124px] flex-col items-start justify-between rounded-2xl bg-zoom-orange p-4 text-left text-white shadow-xs transition-all hover:brightness-95 disabled:cursor-not-allowed disabled:opacity-75 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zoom-orange"
         >
           <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-white/20">
             <Video className="h-5 w-5" aria-hidden="true" />
           </span>
           <span className="mt-3 block">
-            <span className="block text-sm font-semibold">New Meeting</span>
+            <span className="block text-sm font-semibold">
+              {isCreatingInstant ? "Creating..." : "New Meeting"}
+            </span>
             <span className="mt-0.5 block text-xs text-orange-50/90">
-              Instant room
+              {isCreatingInstant ? "Opening lobby" : "Instant room"}
             </span>
           </span>
         </button>
@@ -185,7 +264,7 @@ export function ActionCardGrid({
         {/* Share Invite — Zoom Blue (#0E71EB) with clipboard copy */}
         <button
           type="button"
-          onClick={handleShareInvite}
+          onClick={() => void handleShareInvite()}
           className="group flex min-h-[124px] flex-col items-start justify-between rounded-2xl bg-zoom-blue p-4 text-left text-white shadow-xs transition-colors hover:bg-zoom-blue-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zoom-blue"
         >
           <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-white/15">
@@ -206,15 +285,84 @@ export function ActionCardGrid({
         </button>
       </div>
 
+      {scheduledSummary && scheduledShareUrl && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="mt-4 space-y-2.5 rounded-xl border border-emerald-200 bg-emerald-50 p-3.5 text-emerald-950"
+        >
+          <div className="flex items-start justify-between gap-2">
+            <div className="flex min-w-0 items-start gap-2">
+              <CheckCircle2
+                className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600"
+                aria-hidden="true"
+              />
+              <div className="min-w-0">
+                <p className="truncate text-xs font-semibold">
+                  Scheduled: {scheduledSummary.title}
+                </p>
+                <p className="mt-0.5 text-[11px] text-emerald-800">
+                  ID:{" "}
+                  <span className="font-mono font-semibold">
+                    {scheduledSummary.meetingCode}
+                  </span>{" "}
+                  · {scheduledSummary.date} at {scheduledSummary.startTime} (
+                  {scheduledSummary.durationMinutes} min)
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setScheduledSummary(null)}
+              aria-label="Dismiss scheduled meeting summary"
+              className="rounded-md p-1 text-emerald-700 hover:bg-emerald-100"
+            >
+              <X className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          </div>
+
+          <p className="break-all rounded-lg bg-white/80 px-2.5 py-1.5 font-mono text-[11px] text-emerald-900 ring-1 ring-emerald-200">
+            {scheduledShareUrl}
+          </p>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void handleCopyScheduledInvite()}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-white px-2.5 py-1.5 text-xs font-medium text-emerald-900 ring-1 ring-emerald-300 hover:bg-emerald-100"
+            >
+              {copiedSummaryLink ? (
+                <>
+                  <Check className="h-3.5 w-3.5 text-emerald-600" aria-hidden="true" />
+                  <span>Copied Invite</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="h-3.5 w-3.5" aria-hidden="true" />
+                  <span>Copy Invite</span>
+                </>
+              )}
+            </button>
+            <Link
+              href={`/join/${scheduledSummary.meetingCode}`}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-zoom-blue px-2.5 py-1.5 text-xs font-semibold text-white hover:bg-zoom-blue-hover"
+            >
+              <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Open Lobby</span>
+            </Link>
+          </div>
+        </div>
+      )}
+
       {feedback && (
         <p
-          role="status"
+          role={feedback.tone === "error" ? "alert" : "status"}
           aria-live="polite"
           className={`mt-4 break-all rounded-xl border px-3.5 py-2.5 text-xs font-medium ${
             feedback.tone === "success"
               ? "border-emerald-200 bg-emerald-50 text-emerald-800"
               : feedback.tone === "error"
-                ? "border-amber-200 bg-amber-50 text-amber-900"
+                ? "border-rose-200 bg-rose-50 text-rose-900"
                 : "border-border-subtle bg-canvas text-ink-secondary"
           }`}
         >
@@ -234,6 +382,7 @@ export function ActionCardGrid({
         onClose={handleCloseModal}
         returnFocusTo={scheduleButtonRef}
         onValidatedSubmit={onScheduleValidated}
+        onMeetingScheduled={handleMeetingScheduled}
       />
     </section>
   );
