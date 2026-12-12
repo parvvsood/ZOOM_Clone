@@ -11,6 +11,10 @@ export type ParseMeetingResult =
   | { ok: true; code: string }
   | { ok: false; error: string };
 
+export interface ParseMeetingOptions {
+  allowedHosts?: readonly string[];
+}
+
 export type ValidationResult<T> =
   | { ok: true; value: T }
   | { ok: false; error: string };
@@ -63,6 +67,28 @@ export function formatMeetingCode(digits: string): string {
   return `${digits.slice(0, 3)}-${digits.slice(3, 6)}-${digits.slice(6, 10)}`;
 }
 
+function getDefaultAllowedHosts(): string[] {
+  const hosts = new Set<string>(["localhost", "127.0.0.1"]);
+
+  if (typeof window !== "undefined" && window.location.hostname) {
+    hosts.add(window.location.hostname.toLowerCase());
+  }
+
+  const configuredUrl = process.env.NEXT_PUBLIC_APP_URL;
+  if (configuredUrl) {
+    try {
+      const parsed = new URL(configuredUrl);
+      if (parsed.hostname) {
+        hosts.add(parsed.hostname.toLowerCase());
+      }
+    } catch {
+      // Ignore invalid NEXT_PUBLIC_APP_URL
+    }
+  }
+
+  return Array.from(hosts);
+}
+
 function normalizeTenDigitToken(rawToken: string): ParseMeetingResult {
   const trimmed = rawToken.trim();
   if (!trimmed || !/^[\d\s-]+$/.test(trimmed)) {
@@ -84,12 +110,23 @@ function normalizeTenDigitToken(rawToken: string): ParseMeetingResult {
   return { ok: true, code: formatMeetingCode(digits) };
 }
 
-export function parseMeetingInput(rawInput: string): ParseMeetingResult {
+export function parseMeetingInput(
+  rawInput: string,
+  options?: ParseMeetingOptions,
+): ParseMeetingResult {
   const trimmed = rawInput.trim();
   if (!trimmed) {
     return {
       ok: false,
       error: "Please enter a meeting ID or invitation link.",
+    };
+  }
+
+  const hasScheme = /^[a-zA-Z][a-zA-Z\d+.-]*:/.test(trimmed);
+  if (hasScheme && !/^https?:\/\//i.test(trimmed)) {
+    return {
+      ok: false,
+      error: "Unsupported URL scheme. Use an http/https invitation link or a 10-digit ID.",
     };
   }
 
@@ -102,21 +139,48 @@ export function parseMeetingInput(rawInput: string): ParseMeetingResult {
     return normalizeTenDigitToken(trimmed);
   }
 
+  const isRelativePath =
+    trimmed.startsWith("/") ||
+    /^(join|room)\//i.test(trimmed);
+
   try {
     const url = /^https?:\/\//i.test(trimmed)
       ? new URL(trimmed)
-      : trimmed.startsWith("/")
-        ? new URL(trimmed, "https://placeholder.local")
-        : trimmed.toLowerCase().startsWith("join/") ||
-            trimmed.toLowerCase().startsWith("room/")
-          ? new URL(`/${trimmed}`, "https://placeholder.local")
-          : new URL(`https://${trimmed}`);
+      : isRelativePath
+        ? new URL(trimmed.startsWith("/") ? trimmed : `/${trimmed}`, "https://relative.local")
+        : new URL(`https://${trimmed}`);
+
+    if (url.username || url.password) {
+      return {
+        ok: false,
+        error: "Invitation links must not include embedded credentials.",
+      };
+    }
+
+    if (!isRelativePath) {
+      const allowed = (options?.allowedHosts ?? getDefaultAllowedHosts()).map(
+        (host) => host.toLowerCase(),
+      );
+      if (!allowed.includes(url.hostname.toLowerCase())) {
+        return {
+          ok: false,
+          error:
+            "Unexpected meeting host. Paste a link from this application or enter the 10-digit meeting ID.",
+        };
+      }
+    }
 
     const segments = url.pathname.split("/").filter(Boolean);
-    const routeSegment =
-      segments.length >= 2 ? segments[segments.length - 2].toLowerCase() : "";
-    const codeSegment =
-      segments.length >= 2 ? decodeURIComponent(segments[segments.length - 1]) : "";
+    if (segments.length !== 2) {
+      return {
+        ok: false,
+        error:
+          "Invitation link must match /join/XXX-XXX-XXXX or /room/XXX-XXX-XXXX.",
+      };
+    }
+
+    const routeSegment = segments[0].toLowerCase();
+    const codeSegment = segments[1];
 
     if (routeSegment !== "join" && routeSegment !== "room") {
       return {
@@ -158,12 +222,13 @@ export function validateDisplayName(rawName: string): ValidationResult<string> {
 
 export function validateJoinMeetingForm(
   values: JoinMeetingFormValues,
+  options?: ParseMeetingOptions,
 ):
   | { ok: true; data: ValidatedJoinMeeting }
   | { ok: false; errors: JoinMeetingErrors } {
   const errors: JoinMeetingErrors = {};
 
-  const parsedCode = parseMeetingInput(values.meetingInput);
+  const parsedCode = parseMeetingInput(values.meetingInput, options);
   if (!parsedCode.ok) {
     errors.meetingInput = parsedCode.error;
   }
@@ -230,7 +295,9 @@ function parseLocalDateTime(dateStr: string, timeStr: string): Date | null {
   if (
     candidate.getFullYear() !== year ||
     candidate.getMonth() !== month - 1 ||
-    candidate.getDate() !== day
+    candidate.getDate() !== day ||
+    candidate.getHours() !== hour ||
+    candidate.getMinutes() !== minute
   ) {
     return null;
   }
@@ -274,7 +341,29 @@ export function validateScheduleMeetingForm(
     if (!scheduledDate) {
       errors.date = "Please enter a valid date and time.";
     } else if (scheduledDate.getTime() <= now.getTime()) {
-      errors.startTime = "Meeting date and time must be in the future.";
+      const todayStart = new Date(
+        now.getFullYear(),
+        now.getMonth(),
+        now.getDate(),
+        0,
+        0,
+        0,
+        0,
+      );
+      const scheduledDay = new Date(
+        scheduledDate.getFullYear(),
+        scheduledDate.getMonth(),
+        scheduledDate.getDate(),
+        0,
+        0,
+        0,
+        0,
+      );
+      if (scheduledDay.getTime() < todayStart.getTime()) {
+        errors.date = "Meeting date cannot be in the past.";
+      } else {
+        errors.startTime = "Start time must be in the future.";
+      }
     }
   }
 

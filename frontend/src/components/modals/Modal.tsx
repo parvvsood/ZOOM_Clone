@@ -61,7 +61,8 @@ export function Modal({
       const target =
         initialFocusRef?.current ??
         (panelRef.current ? getFocusableElements(panelRef.current)[0] : null) ??
-        closeButtonRef.current;
+        closeButtonRef.current ??
+        panelRef.current;
       target?.focus();
     };
 
@@ -81,6 +82,7 @@ export function Modal({
       const focusables = getFocusableElements(panelRef.current);
       if (focusables.length === 0) {
         event.preventDefault();
+        panelRef.current.focus();
         return;
       }
 
@@ -133,6 +135,7 @@ export function Modal({
     >
       <div
         ref={panelRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}

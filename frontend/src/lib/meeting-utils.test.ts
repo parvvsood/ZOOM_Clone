@@ -35,34 +35,68 @@ describe("parseMeetingInput", () => {
     });
   });
 
-  it("accepts full /join/ and /room/ URLs with optional query parameters", () => {
+  it("accepts allowed-host /join/ and /room/ URLs and relative paths with query or hash", () => {
     assert.deepEqual(
       parseMeetingInput("http://localhost:3000/join/123-456-7890"),
       { ok: true, code: "123-456-7890" },
     );
     assert.deepEqual(
-      parseMeetingInput("https://zoom.example.com/room/1234567890/?pwd=abc"),
+      parseMeetingInput("http://127.0.0.1:3000/room/1234567890?pwd=abc#top"),
       { ok: true, code: "123-456-7890" },
     );
-    assert.deepEqual(parseMeetingInput("/join/842-910-3574"), {
+    assert.deepEqual(parseMeetingInput("/join/842-910-3574#lobby"), {
       ok: true,
       code: "842-910-3574",
     });
-    assert.deepEqual(parseMeetingInput("zoom.example.com/room/5193047721"), {
-      ok: true,
-      code: "519-304-7721",
-    });
+    assert.deepEqual(
+      parseMeetingInput("https://zoom.example.com/room/5193047721", {
+        allowedHosts: ["zoom.example.com"],
+      }),
+      { ok: true, code: "519-304-7721" },
+    );
   });
 
-  it("rejects empty, wrong-length, alphabetic, and unsupported-path inputs", () => {
+  it("rejects unexpected hosts, non-http schemes, embedded credentials, and extra path segments", () => {
+    assert.equal(
+      parseMeetingInput("https://evil.example.com/join/123-456-7890").ok,
+      false,
+    );
+    assert.equal(
+      parseMeetingInput("javascript:alert(1)/join/123-456-7890").ok,
+      false,
+    );
+    assert.equal(
+      parseMeetingInput("ftp://localhost/join/123-456-7890").ok,
+      false,
+    );
+    assert.equal(
+      parseMeetingInput("http://user:pass@localhost:3000/join/123-456-7890").ok,
+      false,
+    );
+    assert.equal(
+      parseMeetingInput("http://localhost:3000/a/join/123-456-7890").ok,
+      false,
+    );
+    assert.equal(
+      parseMeetingInput("http://localhost:3000/join/123-456-7890/extra").ok,
+      false,
+    );
+    assert.equal(
+      parseMeetingInput("http://localhost:3000/settings/123-456-7890").ok,
+      false,
+    );
+  });
+
+  it("prevents query strings, fragments, and encoded characters from bypassing validation", () => {
+    assert.equal(parseMeetingInput("123-456-7890?foo=bar").ok, false);
+    assert.equal(parseMeetingInput("123-456-7890#fragment").ok, false);
+    assert.equal(parseMeetingInput("/join/123-456?extra=7890").ok, false);
+    assert.equal(parseMeetingInput("/join/123-456#7890").ok, false);
+    assert.equal(parseMeetingInput("/join/123%2D456%2D7890").ok, false);
     assert.equal(parseMeetingInput("   ").ok, false);
     assert.equal(parseMeetingInput("123-456-789").ok, false);
     assert.equal(parseMeetingInput("12345678901").ok, false);
     assert.equal(parseMeetingInput("123-abc-7890").ok, false);
-    assert.equal(
-      parseMeetingInput("https://example.com/settings/123-456-7890").ok,
-      false,
-    );
   });
 });
 
@@ -81,7 +115,7 @@ describe("validateDisplayName", () => {
 describe("validateJoinMeetingForm", () => {
   it("normalizes meeting code and display name while preserving media preferences", () => {
     const result = validateJoinMeetingForm({
-      meetingInput: "https://localhost:3000/join/1234567890",
+      meetingInput: "http://localhost:3000/join/1234567890",
       displayName: "  Parv Sood ",
       muteMic: true,
       turnOffCamera: false,
@@ -130,8 +164,23 @@ describe("validateScheduleMeetingForm", () => {
     assert.equal(result.ok, true);
   });
 
-  it("rejects missing title and past date/time", () => {
-    const result = validateScheduleMeetingForm(
+  it("rejects past calendar dates on the date field and past same-day times on startTime", () => {
+    const pastDateResult = validateScheduleMeetingForm(
+      {
+        title: "Past Day",
+        description: "",
+        date: "2026-12-12",
+        startTime: "15:00",
+        durationMinutes: 30,
+      },
+      fixedNow,
+    );
+    assert.equal(pastDateResult.ok, false);
+    if (!pastDateResult.ok) {
+      assert.ok(pastDateResult.errors.date);
+    }
+
+    const pastTimeResult = validateScheduleMeetingForm(
       {
         title: " ",
         description: "",
@@ -141,29 +190,41 @@ describe("validateScheduleMeetingForm", () => {
       },
       fixedNow,
     );
-
-    assert.equal(result.ok, false);
-    if (!result.ok) {
-      assert.ok(result.errors.title);
-      assert.ok(result.errors.startTime);
+    assert.equal(pastTimeResult.ok, false);
+    if (!pastTimeResult.ok) {
+      assert.ok(pastTimeResult.errors.title);
+      assert.ok(pastTimeResult.errors.startTime);
     }
   });
 
-  it("rejects non-existent calendar dates like Feb 31", () => {
-    const result = validateScheduleMeetingForm(
+  it("rejects impossible calendar dates and accepts valid leap year dates", () => {
+    for (const badDate of ["2027-02-29", "2026-04-31", "2026-13-01"]) {
+      const result = validateScheduleMeetingForm(
+        {
+          title: "Design Review",
+          description: "",
+          date: badDate,
+          startTime: "12:00",
+          durationMinutes: 45,
+        },
+        fixedNow,
+      );
+      assert.equal(result.ok, false);
+      if (!result.ok) {
+        assert.ok(result.errors.date);
+      }
+    }
+
+    const leapResult = validateScheduleMeetingForm(
       {
-        title: "Design Review",
+        title: "Leap Day Sync",
         description: "",
-        date: "2027-02-31",
+        date: "2028-02-29",
         startTime: "12:00",
         durationMinutes: 45,
       },
       fixedNow,
     );
-
-    assert.equal(result.ok, false);
-    if (!result.ok) {
-      assert.ok(result.errors.date);
-    }
+    assert.equal(leapResult.ok, true);
   });
 });

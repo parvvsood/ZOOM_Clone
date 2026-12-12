@@ -54,6 +54,8 @@ function ScheduleMeetingFormBody({
 
   const dateRef = useRef<HTMLInputElement>(null);
   const timeRef = useRef<HTMLInputElement>(null);
+  const doneButtonRef = useRef<HTMLButtonElement>(null);
+  const submitLockRef = useRef(false);
 
   const timezoneLabel = useSyncExternalStore(
     noopSubscribe,
@@ -75,6 +77,10 @@ function ScheduleMeetingFormBody({
 
   const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (submitLockRef.current || validatedData) {
+      return;
+    }
+
     const result = validateScheduleMeetingForm({
       title,
       description,
@@ -95,9 +101,13 @@ function ScheduleMeetingFormBody({
       return;
     }
 
+    submitLockRef.current = true;
     setErrors({});
     setValidatedData(result.data);
     onValidatedSubmit?.(result.data);
+    window.requestAnimationFrame(() => {
+      doneButtonRef.current?.focus();
+    });
   };
 
   if (validatedData) {
@@ -163,12 +173,16 @@ function ScheduleMeetingFormBody({
         <div className="flex flex-col-reverse gap-2.5 pt-1 sm:flex-row sm:justify-end">
           <button
             type="button"
-            onClick={() => setValidatedData(null)}
+            onClick={() => {
+              submitLockRef.current = false;
+              setValidatedData(null);
+            }}
             className="inline-flex items-center justify-center rounded-xl border border-border-subtle bg-surface px-4 py-2.5 text-sm font-medium text-ink-secondary transition-colors hover:bg-muted-surface hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zoom-blue"
           >
             Edit Details
           </button>
           <button
+            ref={doneButtonRef}
             type="button"
             onClick={onClose}
             className="inline-flex items-center justify-center rounded-xl bg-zoom-blue px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-zoom-blue-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zoom-blue"
