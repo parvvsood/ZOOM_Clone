@@ -175,7 +175,12 @@ export function DashboardMeetings() {
     <div className="grid grid-cols-1 items-start gap-6 lg:grid-cols-12">
       <div className="min-w-0 space-y-6 lg:col-span-5">
         <LiveClockCard />
-        <ActionCardGrid quickInviteCode={quickInviteCode} />
+        <ActionCardGrid
+          quickInviteCode={quickInviteCode}
+          onMeetingScheduled={async () => {
+            await loadMeetings();
+          }}
+        />
       </div>
 
       <div className="min-w-0 space-y-6 lg:col-span-7">

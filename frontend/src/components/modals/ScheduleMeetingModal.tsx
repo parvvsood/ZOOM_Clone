@@ -2,8 +2,9 @@
 
 import type { FormEvent, RefObject } from "react";
 import { useId, useRef, useState, useSyncExternalStore } from "react";
-import { Calendar, CheckCircle2, Globe } from "lucide-react";
+import { Calendar, Globe } from "lucide-react";
 
+import { scheduleMeetingAction } from "@/lib/meeting-actions";
 import {
   DURATION_OPTIONS,
   type ScheduleMeetingErrors,
@@ -13,17 +14,27 @@ import {
 } from "@/lib/meeting-utils";
 import { Modal } from "./Modal";
 
+export interface ScheduledMeetingCreated {
+  meetingCode: string;
+  title: string;
+  date: string;
+  startTime: string;
+  durationMinutes: number;
+}
+
 interface ScheduleMeetingModalProps {
   isOpen: boolean;
   onClose: () => void;
   returnFocusTo: RefObject<HTMLElement | null>;
   onValidatedSubmit?: (data: ValidatedScheduleMeeting) => void;
+  onMeetingScheduled?: (created: ScheduledMeetingCreated) => Promise<void> | void;
 }
 
 interface ScheduleMeetingFormBodyProps {
   onClose: () => void;
   initialFocusRef: RefObject<HTMLInputElement | null>;
   onValidatedSubmit?: (data: ValidatedScheduleMeeting) => void;
+  onMeetingScheduled?: (created: ScheduledMeetingCreated) => Promise<void> | void;
 }
 
 const noopSubscribe = () => () => {};
@@ -40,6 +51,7 @@ function ScheduleMeetingFormBody({
   onClose,
   initialFocusRef,
   onValidatedSubmit,
+  onMeetingScheduled,
 }: ScheduleMeetingFormBodyProps) {
   const titleId = useId();
   const titleErrorId = useId();
@@ -54,7 +66,6 @@ function ScheduleMeetingFormBody({
 
   const dateRef = useRef<HTMLInputElement>(null);
   const timeRef = useRef<HTMLInputElement>(null);
-  const doneButtonRef = useRef<HTMLButtonElement>(null);
   const submitLockRef = useRef(false);
 
   const timezoneLabel = useSyncExternalStore(
@@ -72,12 +83,12 @@ function ScheduleMeetingFormBody({
     defaults.durationMinutes,
   );
   const [errors, setErrors] = useState<ScheduleMeetingErrors>({});
-  const [validatedData, setValidatedData] =
-    useState<ValidatedScheduleMeeting | null>(null);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (submitLockRef.current || validatedData) {
+    if (submitLockRef.current) {
       return;
     }
 
@@ -91,6 +102,7 @@ function ScheduleMeetingFormBody({
 
     if (!result.ok) {
       setErrors(result.errors);
+      setSubmitError(null);
       if (result.errors.title) {
         initialFocusRef.current?.focus();
       } else if (result.errors.date) {
@@ -103,99 +115,42 @@ function ScheduleMeetingFormBody({
 
     submitLockRef.current = true;
     setErrors({});
-    setValidatedData(result.data);
-    onValidatedSubmit?.(result.data);
-    window.requestAnimationFrame(() => {
-      doneButtonRef.current?.focus();
-    });
+    setSubmitError(null);
+    setIsSubmitting(true);
+
+    try {
+      const apiResult = await scheduleMeetingAction(result.data);
+      if (!apiResult.ok) {
+        setSubmitError(apiResult.message);
+        return;
+      }
+
+      onValidatedSubmit?.(result.data);
+      await onMeetingScheduled?.({
+        meetingCode: apiResult.meetingCode,
+        title: apiResult.title,
+        date: result.data.date,
+        startTime: result.data.startTime,
+        durationMinutes: result.data.durationMinutes,
+      });
+      onClose();
+    } finally {
+      submitLockRef.current = false;
+      setIsSubmitting(false);
+    }
   };
 
-  if (validatedData) {
-    return (
-      <div className="space-y-5">
-        <div
-          role="status"
-          aria-live="polite"
-          className="flex items-start gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-emerald-900"
-        >
-          <CheckCircle2
-            className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600"
-            aria-hidden="true"
-          />
-          <div className="min-w-0 space-y-1">
-            <p className="text-sm font-semibold">
-              Schedule details validated and ready
-            </p>
-            <p className="text-xs text-emerald-800">
-              Preview only — backend persistence and invite generation will be
-              connected in Issue #9.
-            </p>
-          </div>
-        </div>
-
-        <dl className="divide-y divide-border-subtle rounded-xl border border-border-subtle bg-canvas text-sm">
-          <div className="flex items-center justify-between gap-4 px-4 py-3">
-            <dt className="text-xs font-medium text-ink-muted">Title</dt>
-            <dd className="truncate font-semibold text-ink">
-              {validatedData.title}
-            </dd>
-          </div>
-          {validatedData.description && (
-            <div className="space-y-1 px-4 py-3">
-              <dt className="text-xs font-medium text-ink-muted">
-                Description
-              </dt>
-              <dd className="text-xs leading-relaxed text-ink-secondary">
-                {validatedData.description}
-              </dd>
-            </div>
-          )}
-          <div className="flex items-center justify-between gap-4 px-4 py-3">
-            <dt className="text-xs font-medium text-ink-muted">Date &amp; Time</dt>
-            <dd className="font-medium text-ink">
-              {validatedData.date} at {validatedData.startTime}
-            </dd>
-          </div>
-          <div className="flex items-center justify-between gap-4 px-4 py-3">
-            <dt className="text-xs font-medium text-ink-muted">Duration</dt>
-            <dd className="text-xs font-medium text-ink-secondary">
-              {validatedData.durationMinutes} minutes
-            </dd>
-          </div>
-          <div className="flex items-center justify-between gap-4 px-4 py-3">
-            <dt className="text-xs font-medium text-ink-muted">Timezone</dt>
-            <dd className="text-xs font-medium text-ink-secondary">
-              {timezoneLabel}
-            </dd>
-          </div>
-        </dl>
-
-        <div className="flex flex-col-reverse gap-2.5 pt-1 sm:flex-row sm:justify-end">
-          <button
-            type="button"
-            onClick={() => {
-              submitLockRef.current = false;
-              setValidatedData(null);
-            }}
-            className="inline-flex items-center justify-center rounded-xl border border-border-subtle bg-surface px-4 py-2.5 text-sm font-medium text-ink-secondary transition-colors hover:bg-muted-surface hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zoom-blue"
-          >
-            Edit Details
-          </button>
-          <button
-            ref={doneButtonRef}
-            type="button"
-            onClick={onClose}
-            className="inline-flex items-center justify-center rounded-xl bg-zoom-blue px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-zoom-blue-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zoom-blue"
-          >
-            Done
-          </button>
-        </div>
-      </div>
-    );
-  }
-
   return (
-    <form onSubmit={handleSubmit} noValidate className="space-y-4">
+    <form onSubmit={(e) => void handleSubmit(e)} noValidate className="space-y-4">
+      {submitError && (
+        <p
+          role="alert"
+          className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-900"
+        >
+          {submitError}
+        </p>
+      )}
+
       <div>
         <label htmlFor={titleId} className="block text-sm font-medium text-ink">
           Meeting Title{" "}
@@ -208,6 +163,7 @@ function ScheduleMeetingFormBody({
           type="text"
           maxLength={100}
           value={title}
+          disabled={isSubmitting}
           onChange={(event) => {
             setTitle(event.target.value);
             if (errors.title) {
@@ -218,7 +174,7 @@ function ScheduleMeetingFormBody({
           aria-required="true"
           aria-invalid={Boolean(errors.title)}
           aria-describedby={errors.title ? titleErrorId : undefined}
-          className={`mt-1.5 block w-full rounded-xl border bg-surface px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-muted focus-visible:outline-2 focus-visible:outline-offset-0 ${
+          className={`mt-1.5 block w-full rounded-xl border bg-surface px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-muted focus-visible:outline-2 focus-visible:outline-offset-0 disabled:opacity-60 ${
             errors.title
               ? "border-status-danger focus-visible:outline-status-danger"
               : "border-border-subtle focus-visible:outline-zoom-blue"
@@ -249,6 +205,7 @@ function ScheduleMeetingFormBody({
           rows={3}
           maxLength={500}
           value={description}
+          disabled={isSubmitting}
           onChange={(event) => {
             setDescription(event.target.value);
             if (errors.description) {
@@ -258,7 +215,7 @@ function ScheduleMeetingFormBody({
           placeholder="Add an agenda or meeting notes..."
           aria-invalid={Boolean(errors.description)}
           aria-describedby={errors.description ? descriptionErrorId : undefined}
-          className={`mt-1.5 block w-full resize-none rounded-xl border bg-surface px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-muted focus-visible:outline-2 focus-visible:outline-offset-0 ${
+          className={`mt-1.5 block w-full resize-none rounded-xl border bg-surface px-3.5 py-2.5 text-sm text-ink placeholder:text-ink-muted focus-visible:outline-2 focus-visible:outline-offset-0 disabled:opacity-60 ${
             errors.description
               ? "border-status-danger focus-visible:outline-status-danger"
               : "border-border-subtle focus-visible:outline-zoom-blue"
@@ -289,6 +246,7 @@ function ScheduleMeetingFormBody({
             name="date"
             type="date"
             value={date}
+            disabled={isSubmitting}
             onChange={(event) => {
               setDate(event.target.value);
               if (errors.date || errors.startTime) {
@@ -302,7 +260,7 @@ function ScheduleMeetingFormBody({
             aria-required="true"
             aria-invalid={Boolean(errors.date)}
             aria-describedby={errors.date ? dateErrorId : undefined}
-            className={`mt-1.5 block w-full rounded-xl border bg-surface px-3.5 py-2.5 text-sm text-ink focus-visible:outline-2 focus-visible:outline-offset-0 ${
+            className={`mt-1.5 block w-full rounded-xl border bg-surface px-3.5 py-2.5 text-sm text-ink focus-visible:outline-2 focus-visible:outline-offset-0 disabled:opacity-60 ${
               errors.date
                 ? "border-status-danger focus-visible:outline-status-danger"
                 : "border-border-subtle focus-visible:outline-zoom-blue"
@@ -333,6 +291,7 @@ function ScheduleMeetingFormBody({
             name="startTime"
             type="time"
             value={startTime}
+            disabled={isSubmitting}
             onChange={(event) => {
               setStartTime(event.target.value);
               if (errors.startTime || errors.date) {
@@ -346,7 +305,7 @@ function ScheduleMeetingFormBody({
             aria-required="true"
             aria-invalid={Boolean(errors.startTime)}
             aria-describedby={errors.startTime ? timeErrorId : undefined}
-            className={`mt-1.5 block w-full rounded-xl border bg-surface px-3.5 py-2.5 text-sm text-ink focus-visible:outline-2 focus-visible:outline-offset-0 ${
+            className={`mt-1.5 block w-full rounded-xl border bg-surface px-3.5 py-2.5 text-sm text-ink focus-visible:outline-2 focus-visible:outline-offset-0 disabled:opacity-60 ${
               errors.startTime
                 ? "border-status-danger focus-visible:outline-status-danger"
                 : "border-border-subtle focus-visible:outline-zoom-blue"
@@ -376,12 +335,13 @@ function ScheduleMeetingFormBody({
             id={durationId}
             name="durationMinutes"
             value={durationMinutes}
+            disabled={isSubmitting}
             onChange={(event) => setDurationMinutes(Number(event.target.value))}
             aria-invalid={Boolean(errors.durationMinutes)}
             aria-describedby={
               errors.durationMinutes ? durationErrorId : undefined
             }
-            className="mt-1.5 block w-full rounded-xl border border-border-subtle bg-surface px-3.5 py-2.5 text-sm text-ink focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-zoom-blue"
+            className="mt-1.5 block w-full rounded-xl border border-border-subtle bg-surface px-3.5 py-2.5 text-sm text-ink focus-visible:outline-2 focus-visible:outline-offset-0 focus-visible:outline-zoom-blue disabled:opacity-60"
           >
             {DURATION_OPTIONS.map((option) => (
               <option key={option.value} value={option.value}>
@@ -412,17 +372,19 @@ function ScheduleMeetingFormBody({
       <div className="flex flex-col-reverse gap-2.5 pt-2 sm:flex-row sm:justify-end">
         <button
           type="button"
+          disabled={isSubmitting}
           onClick={onClose}
-          className="inline-flex items-center justify-center rounded-xl border border-border-subtle bg-surface px-4 py-2.5 text-sm font-medium text-ink-secondary transition-colors hover:bg-muted-surface hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zoom-blue"
+          className="inline-flex items-center justify-center rounded-xl border border-border-subtle bg-surface px-4 py-2.5 text-sm font-medium text-ink-secondary transition-colors hover:bg-muted-surface hover:text-ink disabled:cursor-not-allowed disabled:opacity-60 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zoom-blue"
         >
           Cancel
         </button>
         <button
           type="submit"
-          className="inline-flex items-center justify-center gap-2 rounded-xl bg-zoom-blue px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-zoom-blue-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zoom-blue"
+          disabled={isSubmitting}
+          className="inline-flex items-center justify-center gap-2 rounded-xl bg-zoom-blue px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-zoom-blue-hover disabled:cursor-not-allowed disabled:opacity-70 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-zoom-blue"
         >
           <Calendar className="h-4 w-4" aria-hidden="true" />
-          <span>Validate &amp; Review</span>
+          <span>{isSubmitting ? "Scheduling..." : "Schedule Meeting"}</span>
         </button>
       </div>
     </form>
@@ -434,6 +396,7 @@ export function ScheduleMeetingModal({
   onClose,
   returnFocusTo,
   onValidatedSubmit,
+  onMeetingScheduled,
 }: ScheduleMeetingModalProps) {
   const initialFocusRef = useRef<HTMLInputElement>(null);
 
@@ -451,6 +414,7 @@ export function ScheduleMeetingModal({
           onClose={onClose}
           initialFocusRef={initialFocusRef}
           onValidatedSubmit={onValidatedSubmit}
+          onMeetingScheduled={onMeetingScheduled}
         />
       )}
     </Modal>
