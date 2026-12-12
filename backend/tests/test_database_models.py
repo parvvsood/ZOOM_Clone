@@ -1,6 +1,6 @@
 """Automated tests for SQLite configuration, ORM models, security helpers, and startup."""
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -246,6 +246,39 @@ def test_get_db_yields_and_closes_session(
     assert session.execute(text("SELECT 1")).scalar_one() == 1
     with pytest.raises(StopIteration):
         next(generator)
+
+
+def test_utc_datetime_persistence_and_retrieval(db_session: Session) -> None:
+    """Verify timestamps normalize to UTC on write and return tz-aware UTC on read."""
+    ist_tz = timezone(timedelta(hours=5, minutes=30))
+    scheduled_ist = datetime(2026, 12, 13, 15, 30, 0, tzinfo=ist_tz)
+    expected_utc = datetime(2026, 12, 13, 10, 0, 0, tzinfo=timezone.utc)
+
+    meeting = Meeting(
+        meeting_code="246-810-1214",
+        title="UTC Persistence Check",
+        scheduled_at=scheduled_ist,
+        host_name="Host",
+        host_token_hash=hash_host_token(generate_host_token()),
+    )
+    db_session.add(meeting)
+    db_session.flush()
+    participant = Participant(meeting_id=meeting.id, display_name="Guest")
+    db_session.add(participant)
+    db_session.commit()
+
+    db_session.expire_all()
+    fetched_meeting = (
+        db_session.query(Meeting).filter_by(meeting_code="246-810-1214").one()
+    )
+    fetched_participant = db_session.query(Participant).filter_by(
+        meeting_id=fetched_meeting.id
+    ).one()
+
+    assert fetched_meeting.scheduled_at.tzinfo == timezone.utc
+    assert fetched_meeting.scheduled_at == expected_utc
+    assert fetched_meeting.created_at.tzinfo == timezone.utc
+    assert fetched_participant.joined_at.tzinfo == timezone.utc
 
 
 def test_fastapi_lifespan_initializes_database_and_health(tmp_path: Path) -> None:
