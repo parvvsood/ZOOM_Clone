@@ -217,14 +217,8 @@ def join_meeting(
     return meeting, participant
 
 
-def end_meeting(
-    db: Session,
-    raw_code: str,
-    host_token: str | None,
-) -> Meeting:
-    """End an active or scheduled meeting when authorized by the host token."""
-    meeting = _require_verified_host(db, raw_code, host_token)
-
+def finalize_ended_meeting(db: Session, meeting: Meeting) -> Meeting:
+    """Persist ended status, ended_at timestamp, and close active participant rows."""
     if meeting.status == MeetingStatus.ENDED.value:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -244,6 +238,35 @@ def end_meeting(
     db.commit()
     db.refresh(meeting)
     return meeting
+
+
+def mark_participant_left(
+    db: Session,
+    meeting_id: int,
+    participant_id: int,
+) -> None:
+    """Set left_at on a participant record when removed from the meeting."""
+    now = utc_now()
+    db.execute(
+        update(Participant)
+        .where(
+            Participant.id == participant_id,
+            Participant.meeting_id == meeting_id,
+            Participant.left_at.is_(None),
+        )
+        .values(left_at=now)
+    )
+    db.commit()
+
+
+def end_meeting(
+    db: Session,
+    raw_code: str,
+    host_token: str | None,
+) -> Meeting:
+    """End an active or scheduled meeting when authorized by the host token."""
+    meeting = _require_verified_host(db, raw_code, host_token)
+    return finalize_ended_meeting(db, meeting)
 
 
 def update_meeting(
