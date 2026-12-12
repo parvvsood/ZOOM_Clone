@@ -67,6 +67,24 @@ export function formatMeetingCode(digits: string): string {
   return `${digits.slice(0, 3)}-${digits.slice(3, 6)}-${digits.slice(6, 10)}`;
 }
 
+export function normalizeMeetingCode(rawCode: string): string {
+  const trimmed = rawCode.trim();
+  const digits = trimmed.replace(/[\s-]+/g, "");
+  if (/^\d{10}$/.test(digits)) {
+    return formatMeetingCode(digits);
+  }
+  return trimmed.toUpperCase();
+}
+
+export function buildJoinInviteUrl(meetingCode: string, origin?: string): string {
+  const normalizedCode = normalizeMeetingCode(meetingCode);
+  const baseUrl =
+    origin && origin.length > 0
+      ? origin
+      : process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
+  return `${baseUrl.replace(/\/+$/, "")}/join/${normalizedCode}`;
+}
+
 function getDefaultAllowedHosts(): string[] {
   const hosts = new Set<string>(["localhost", "127.0.0.1"]);
 

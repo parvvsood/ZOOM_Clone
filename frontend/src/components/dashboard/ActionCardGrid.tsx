@@ -5,11 +5,11 @@ import { Calendar, Check, PlusSquare, Share2, Video } from "lucide-react";
 
 import { JoinMeetingModal } from "@/components/modals/JoinMeetingModal";
 import { ScheduleMeetingModal } from "@/components/modals/ScheduleMeetingModal";
-import { QUICK_INVITE_CODE, buildJoinInviteUrl } from "@/data/mock-meetings";
 import { copyTextToClipboard } from "@/lib/clipboard";
-import type {
-  ValidatedJoinMeeting,
-  ValidatedScheduleMeeting,
+import {
+  type ValidatedJoinMeeting,
+  type ValidatedScheduleMeeting,
+  buildJoinInviteUrl,
 } from "@/lib/meeting-utils";
 
 type FeedbackState = {
@@ -20,11 +20,13 @@ type FeedbackState = {
 type ActiveModal = "join" | "schedule" | null;
 
 interface ActionCardGridProps {
+  quickInviteCode?: string | null;
   onJoinValidated?: (data: ValidatedJoinMeeting) => void;
   onScheduleValidated?: (data: ValidatedScheduleMeeting) => void;
 }
 
 export function ActionCardGrid({
+  quickInviteCode = null,
   onJoinValidated,
   onScheduleValidated,
 }: ActionCardGridProps = {}) {
@@ -56,9 +58,20 @@ export function ActionCardGrid({
   }, []);
 
   const handleShareInvite = async () => {
+    if (!quickInviteCode) {
+      setCopiedInvite(false);
+      setFeedback({
+        message:
+          "No active or upcoming meeting is available to share yet. Create or schedule a meeting first.",
+        tone: "info",
+      });
+      scheduleReset(() => setFeedback(null), 4000);
+      return;
+    }
+
     const origin =
       typeof window !== "undefined" ? window.location.origin : undefined;
-    const inviteUrl = buildJoinInviteUrl(QUICK_INVITE_CODE, origin);
+    const inviteUrl = buildJoinInviteUrl(quickInviteCode, origin);
 
     const { ok } = await copyTextToClipboard(inviteUrl);
     if (ok) {
