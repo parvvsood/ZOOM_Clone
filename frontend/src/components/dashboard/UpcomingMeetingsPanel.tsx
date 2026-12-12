@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Calendar, Check, Clock, Copy, Play, Video } from "lucide-react";
 
 import { buildJoinInviteUrl } from "@/data/mock-meetings";
+import { copyTextToClipboard } from "@/lib/clipboard";
 import {
   formatDurationMinutes,
   formatMeetingDate,
@@ -17,11 +18,17 @@ interface UpcomingMeetingsPanelProps {
   isLoading?: boolean;
 }
 
+type CopyBannerState = {
+  message: string;
+  tone: "success" | "error";
+} | null;
+
 export function UpcomingMeetingsPanel({
   meetings,
   isLoading = false,
 }: UpcomingMeetingsPanelProps) {
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [copyBanner, setCopyBanner] = useState<CopyBannerState>(null);
   const timerRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -32,23 +39,38 @@ export function UpcomingMeetingsPanel({
     };
   }, []);
 
+  const scheduleBannerClear = (delayMs = 2500) => {
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current);
+    }
+    timerRef.current = window.setTimeout(() => {
+      setCopiedId(null);
+      setCopyBanner(null);
+    }, delayMs);
+  };
+
   const handleCopyLink = async (meeting: MeetingSummary) => {
     const origin =
       typeof window !== "undefined" ? window.location.origin : undefined;
     const url = buildJoinInviteUrl(meeting.meetingCode, origin);
 
-    try {
-      await navigator.clipboard.writeText(url);
+    const { ok } = await copyTextToClipboard(url);
+    if (ok) {
       setCopiedId(meeting.id);
-      if (timerRef.current !== null) {
-        window.clearTimeout(timerRef.current);
-      }
-      timerRef.current = window.setTimeout(() => {
-        setCopiedId(null);
-      }, 2000);
-    } catch {
-      // Clipboard API unavailable in restricted contexts
+      setCopyBanner({
+        message: `Invite link copied for "${meeting.title}": ${url}`,
+        tone: "success",
+      });
+      scheduleBannerClear(2500);
+      return;
     }
+
+    setCopiedId(null);
+    setCopyBanner({
+      message: `Unable to access clipboard. Copy invite manually: ${url}`,
+      tone: "error",
+    });
+    scheduleBannerClear(5000);
   };
 
   return (
@@ -72,6 +94,20 @@ export function UpcomingMeetingsPanel({
           {isLoading ? "Loading" : `${meetings.length} total`}
         </span>
       </div>
+
+      {copyBanner && (
+        <p
+          role="status"
+          aria-live="polite"
+          className={`mb-4 break-all rounded-xl border px-3.5 py-2 text-xs font-medium ${
+            copyBanner.tone === "success"
+              ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+              : "border-amber-200 bg-amber-50 text-amber-900"
+          }`}
+        >
+          {copyBanner.message}
+        </p>
+      )}
 
       {isLoading ? (
         <MeetingListSkeleton count={2} label="Loading upcoming meetings" />

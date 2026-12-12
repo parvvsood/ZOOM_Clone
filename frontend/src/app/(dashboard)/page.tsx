@@ -1,12 +1,7 @@
 import { ActionCardGrid } from "@/components/dashboard/ActionCardGrid";
+import { DashboardMeetings } from "@/components/dashboard/DashboardMeetings";
 import { DashboardWelcome } from "@/components/dashboard/DashboardWelcome";
 import { LiveClockCard } from "@/components/dashboard/LiveClockCard";
-import { RecentMeetingsPanel } from "@/components/dashboard/RecentMeetingsPanel";
-import { UpcomingMeetingsPanel } from "@/components/dashboard/UpcomingMeetingsPanel";
-import {
-  MOCK_RECENT_MEETINGS,
-  MOCK_UPCOMING_MEETINGS,
-} from "@/data/mock-meetings";
 
 export default function HomePage() {
   return (
@@ -19,10 +14,7 @@ export default function HomePage() {
           <ActionCardGrid />
         </div>
 
-        <div className="min-w-0 space-y-6 lg:col-span-7">
-          <UpcomingMeetingsPanel meetings={MOCK_UPCOMING_MEETINGS} />
-          <RecentMeetingsPanel meetings={MOCK_RECENT_MEETINGS} />
-        </div>
+        <DashboardMeetings />
       </div>
     </div>
   );

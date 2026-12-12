@@ -46,7 +46,7 @@ export function LiveClockCard() {
   return (
     <section
       aria-label="Current local date and time"
-      className="relative overflow-hidden rounded-2xl border border-border-subtle bg-linear-to-br from-[#0e71eb] to-[#0b5ed7] p-6 text-white shadow-xs"
+      className="relative overflow-hidden rounded-2xl border border-border-subtle bg-linear-to-br from-zoom-blue to-zoom-blue-hover p-6 text-white shadow-xs"
     >
       <div
         aria-hidden="true"

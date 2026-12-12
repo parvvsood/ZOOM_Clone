@@ -4,10 +4,11 @@ import { useEffect, useRef, useState } from "react";
 import { Calendar, Check, PlusSquare, Share2, Video } from "lucide-react";
 
 import { QUICK_INVITE_CODE, buildJoinInviteUrl } from "@/data/mock-meetings";
+import { copyTextToClipboard } from "@/lib/clipboard";
 
 type FeedbackState = {
   message: string;
-  tone: "info" | "success";
+  tone: "info" | "success" | "error";
 } | null;
 
 export function ActionCardGrid() {
@@ -23,11 +24,11 @@ export function ActionCardGrid() {
     };
   }, []);
 
-  const scheduleReset = (callback: () => void) => {
+  const scheduleReset = (callback: () => void, delayMs = 2500) => {
     if (resetTimerRef.current !== null) {
       window.clearTimeout(resetTimerRef.current);
     }
-    resetTimerRef.current = window.setTimeout(callback, 2500);
+    resetTimerRef.current = window.setTimeout(callback, delayMs);
   };
 
   const handleShareInvite = async () => {
@@ -35,8 +36,8 @@ export function ActionCardGrid() {
       typeof window !== "undefined" ? window.location.origin : undefined;
     const inviteUrl = buildJoinInviteUrl(QUICK_INVITE_CODE, origin);
 
-    try {
-      await navigator.clipboard.writeText(inviteUrl);
+    const { ok } = await copyTextToClipboard(inviteUrl);
+    if (ok) {
       setCopiedInvite(true);
       setFeedback({
         message: `Invite link copied: ${inviteUrl}`,
@@ -46,13 +47,15 @@ export function ActionCardGrid() {
         setCopiedInvite(false);
         setFeedback(null);
       });
-    } catch {
-      setFeedback({
-        message: `Share URL ready: ${inviteUrl}`,
-        tone: "info",
-      });
-      scheduleReset(() => setFeedback(null));
+      return;
     }
+
+    setCopiedInvite(false);
+    setFeedback({
+      message: `Unable to access clipboard. Copy invite manually: ${inviteUrl}`,
+      tone: "error",
+    });
+    scheduleReset(() => setFeedback(null), 5000);
   };
 
   const handlePlaceholderClick = (label: string) => {
@@ -158,10 +161,12 @@ export function ActionCardGrid() {
         <p
           role="status"
           aria-live="polite"
-          className={`mt-4 rounded-xl border px-3.5 py-2.5 text-xs font-medium ${
+          className={`mt-4 break-all rounded-xl border px-3.5 py-2.5 text-xs font-medium ${
             feedback.tone === "success"
               ? "border-emerald-200 bg-emerald-50 text-emerald-800"
-              : "border-border-subtle bg-canvas text-ink-secondary"
+              : feedback.tone === "error"
+                ? "border-amber-200 bg-amber-50 text-amber-900"
+                : "border-border-subtle bg-canvas text-ink-secondary"
           }`}
         >
           {feedback.message}
