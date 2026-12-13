@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { normalizeMeetingCode } from "@/lib/meeting-utils";
 import {
+  type HostControlResult,
   type WebRTCStateSnapshot,
   WebRTCRoomEngine,
 } from "@/lib/webrtc-manager";
@@ -21,6 +22,8 @@ const INITIAL_WEBRTC_SNAPSHOT: WebRTCStateSnapshot = {
   isScreenSharing: false,
   error: null,
   notice: null,
+  terminatedReason: null,
+  terminatedMessage: null,
 };
 
 export interface UseWebRTCReturn extends WebRTCStateSnapshot {
@@ -28,6 +31,9 @@ export interface UseWebRTCReturn extends WebRTCStateSnapshot {
   toggleVideo: () => Promise<void>;
   startScreenShare: () => Promise<void>;
   stopScreenShare: () => Promise<void>;
+  mutePeer: (targetPeerId: number) => Promise<HostControlResult>;
+  muteAll: () => Promise<HostControlResult>;
+  kickPeer: (targetPeerId: number, reason?: string) => Promise<HostControlResult>;
   leaveRoom: () => void;
   endMeetingForAll: () => Promise<{ ok: boolean; message?: string }>;
   reconnect: () => void;
@@ -103,6 +109,27 @@ export function useWebRTC(meetingCode: string): UseWebRTCReturn {
     engineRef.current?.leaveRoom();
   }, []);
 
+  const mutePeer = useCallback(async (targetPeerId: number) => {
+    if (!engineRef.current) {
+      return { ok: false, message: "No active meeting engine." };
+    }
+    return engineRef.current.mutePeer(targetPeerId);
+  }, []);
+
+  const muteAll = useCallback(async () => {
+    if (!engineRef.current) {
+      return { ok: false, message: "No active meeting engine." };
+    }
+    return engineRef.current.muteAll();
+  }, []);
+
+  const kickPeer = useCallback(async (targetPeerId: number, reason?: string) => {
+    if (!engineRef.current) {
+      return { ok: false, message: "No active meeting engine." };
+    }
+    return engineRef.current.kickPeer(targetPeerId, reason);
+  }, []);
+
   const endMeetingForAll = useCallback(async () => {
     if (!engineRef.current) {
       return { ok: false, message: "No active meeting engine." };
@@ -120,6 +147,9 @@ export function useWebRTC(meetingCode: string): UseWebRTCReturn {
     toggleVideo,
     startScreenShare,
     stopScreenShare,
+    mutePeer,
+    muteAll,
+    kickPeer,
     leaveRoom,
     endMeetingForAll,
     reconnect,

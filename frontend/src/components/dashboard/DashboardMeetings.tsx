@@ -13,6 +13,10 @@ import {
   type MeetingSummary,
   mapMeetingRecordToSummary,
 } from "@/types/meeting";
+import {
+  clearRoomExitNotice,
+  getRoomExitNotice,
+} from "@/lib/room-exit-notice";
 import { ActionCardGrid } from "./ActionCardGrid";
 import { LiveClockCard } from "./LiveClockCard";
 import { RecentMeetingsPanel } from "./RecentMeetingsPanel";
@@ -119,6 +123,23 @@ export function DashboardMeetings() {
     return () => {
       isMountedRef.current = false;
       controller.abort();
+    };
+  }, []);
+
+  useEffect(() => {
+    const exitNotice = getRoomExitNotice();
+    if (!exitNotice) {
+      return;
+    }
+    const showTimer = window.setTimeout(() => {
+      setActionBanner({
+        message: exitNotice.message,
+        tone: exitNotice.tone,
+      });
+      clearRoomExitNotice();
+    }, 0);
+    return () => {
+      window.clearTimeout(showTimer);
     };
   }, []);
 

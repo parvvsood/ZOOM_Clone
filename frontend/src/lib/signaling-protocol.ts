@@ -44,6 +44,25 @@ export interface MediaStateUpdateOutboundMessage {
 
 export interface EndMeetingOutboundMessage {
   type: "end_meeting";
+  host_token?: string;
+}
+
+export interface MutePeerOutboundMessage {
+  type: "mute_peer";
+  target_peer_id: number;
+  host_token?: string;
+}
+
+export interface MuteAllOutboundMessage {
+  type: "mute_all";
+  host_token?: string;
+}
+
+export interface KickPeerOutboundMessage {
+  type: "kick_peer";
+  target_peer_id: number;
+  reason?: string;
+  host_token?: string;
 }
 
 export type OutboundClientMessage =
@@ -52,6 +71,9 @@ export type OutboundClientMessage =
   | WebRTCAnswerOutboundMessage
   | IceCandidateOutboundMessage
   | MediaStateUpdateOutboundMessage
+  | MutePeerOutboundMessage
+  | MuteAllOutboundMessage
+  | KickPeerOutboundMessage
   | EndMeetingOutboundMessage;
 
 export interface RoomStateInboundMessage {
