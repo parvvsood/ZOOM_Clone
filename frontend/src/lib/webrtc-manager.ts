@@ -36,6 +36,12 @@ export interface RemotePeerState extends PeerPublicInfo {
   iceConnectionState: RTCPeerConnectionState;
 }
 
+export interface HostControlResult {
+  ok: boolean;
+  message?: string;
+  affectedPeerIds?: number[];
+}
+
 export interface WebRTCStateSnapshot {
   localStream: MediaStream | null;
   remoteStreams: Map<number, MediaStream>;
@@ -47,6 +53,15 @@ export interface WebRTCStateSnapshot {
   isScreenSharing: boolean;
   error: string | null;
   notice: string | null;
+  terminatedReason: "kicked" | "meeting_ended" | null;
+  terminatedMessage: string | null;
+}
+
+interface PendingHostCommand {
+  action: "mute_peer" | "mute_all" | "kick_peer";
+  targetPeerId?: number;
+  resolve: (result: HostControlResult) => void;
+  timer: ReturnType<typeof setTimeout> | null;
 }
 
 export interface RoomJoinCredentials {
@@ -152,12 +167,15 @@ export class WebRTCRoomEngine {
   private isScreenSharing = false;
   private error: string | null = null;
   private notice: string | null = null;
+  private terminatedReason: "kicked" | "meeting_ended" | null = null;
+  private terminatedMessage: string | null = null;
 
   private disposed = false;
   private intentionalClose = false;
   private started = false;
   private screenSharePending = false;
   private mediaActionPending = false;
+  private pendingHostCommands: PendingHostCommand[] = [];
 
   constructor(options: {
     meetingCode: string;
@@ -185,6 +203,8 @@ export class WebRTCRoomEngine {
       isScreenSharing: this.isScreenSharing,
       error: this.error,
       notice: this.notice,
+      terminatedReason: this.terminatedReason,
+      terminatedMessage: this.terminatedMessage,
     };
   }
 
@@ -469,6 +489,18 @@ export class WebRTCRoomEngine {
 
     switch (msg.type) {
       case "error": {
+        if (this.pendingHostCommands.length > 0 && this.authenticated) {
+          const pending = this.pendingHostCommands.shift();
+          if (pending) {
+            if (pending.timer !== null) {
+              clearTimeout(pending.timer);
+            }
+            pending.resolve({ ok: false, message: msg.message });
+          }
+          this.notice = msg.message;
+          this.emit();
+          return;
+        }
         this.error = msg.message;
         if (!this.authenticated) {
           this.connectionState = "error";
@@ -597,26 +629,66 @@ export class WebRTCRoomEngine {
 
       case "kicked": {
         this.intentionalClose = true;
-        this.error = msg.reason || "You were removed from the meeting by the host.";
-        this.connectionState = "error";
+        const message =
+          msg.reason || "You were removed from the meeting by the host.";
+        this.terminatedReason = "kicked";
+        this.terminatedMessage = message;
+        this.error = message;
+        this.connectionState = "disconnected";
+        this.resolveAllPendingHostCommands({
+          ok: false,
+          message: "You were removed from the meeting.",
+        });
+        clearSessionParticipantToken(this.meetingCode);
+        clearSessionHostToken(this.meetingCode);
         this.cleanupAllPeerConnections();
         this.stopAllLocalMedia();
+        this.closeSocketSafely(1000, "Removed by host.");
+        this.authenticated = false;
         this.emit();
         return;
       }
 
       case "meeting_ended": {
         this.intentionalClose = true;
-        this.notice = "The meeting has ended.";
+        const message = "The host ended this meeting for all participants.";
+        this.terminatedReason = "meeting_ended";
+        this.terminatedMessage = message;
+        this.notice = message;
         this.connectionState = "disconnected";
+        this.resolveAllPendingHostCommands({
+          ok: false,
+          message: "The meeting has ended.",
+        });
+        clearSessionParticipantToken(this.meetingCode);
+        clearSessionHostToken(this.meetingCode);
         this.cleanupAllPeerConnections();
         this.stopAllLocalMedia();
+        this.closeSocketSafely(4000, "Meeting ended by host.");
+        this.authenticated = false;
         this.emit();
         return;
       }
 
-      case "host_action_ack":
+      case "host_action_ack": {
+        const matchIdx = this.pendingHostCommands.findIndex(
+          (entry) =>
+            entry.action === msg.action &&
+            (entry.targetPeerId === undefined ||
+              entry.targetPeerId === msg.target_peer_id),
+        );
+        if (matchIdx !== -1) {
+          const [matched] = this.pendingHostCommands.splice(matchIdx, 1);
+          if (matched.timer !== null) {
+            clearTimeout(matched.timer);
+          }
+          matched.resolve({
+            ok: true,
+            affectedPeerIds: msg.affected_peer_ids,
+          });
+        }
         return;
+      }
     }
   }
 
@@ -1195,6 +1267,154 @@ export class WebRTCRoomEngine {
     this.isScreenSharing = false;
   }
 
+  private resolveAllPendingHostCommands(result: HostControlResult): void {
+    while (this.pendingHostCommands.length > 0) {
+      const entry = this.pendingHostCommands.shift();
+      if (!entry) {
+        continue;
+      }
+      if (entry.timer !== null) {
+        clearTimeout(entry.timer);
+      }
+      entry.resolve(result);
+    }
+  }
+
+  private closeSocketSafely(code = 1000, reason = "Closing connection."): void {
+    if (!this.ws) {
+      return;
+    }
+    const socket = this.ws;
+    this.detachSocketListeners(socket);
+    this.ws = null;
+    try {
+      socket.close(code, reason);
+    } catch {
+      // Ignore already closed socket
+    }
+  }
+
+  private dispatchHostCommand(
+    action: "mute_peer" | "mute_all" | "kick_peer",
+    payloadBuilder: (hostToken?: string) => OutboundClientMessage,
+    targetPeerId?: number,
+  ): Promise<HostControlResult> {
+    if (this.disposed) {
+      return Promise.resolve({
+        ok: false,
+        message: "Meeting session is closed.",
+      });
+    }
+
+    const creds = this.resolveCredentials();
+    const isHost = Boolean(this.selfPeer?.is_host ?? creds?.role === "host");
+    if (!isHost) {
+      return Promise.resolve({
+        ok: false,
+        message: "Only the meeting host can execute host controls.",
+      });
+    }
+
+    if (!this.authenticated || !this.ws || this.ws.readyState !== WS_READY_OPEN) {
+      return Promise.resolve({
+        ok: false,
+        message: "Real-time connection is not active.",
+      });
+    }
+
+    if (
+      targetPeerId !== undefined &&
+      this.selfPeer?.participant_id === targetPeerId
+    ) {
+      return Promise.resolve({
+        ok: false,
+        message: "You cannot target yourself with this host control.",
+      });
+    }
+
+    const duplicate = this.pendingHostCommands.some(
+      (entry) =>
+        entry.action === action && entry.targetPeerId === targetPeerId,
+    );
+    if (duplicate) {
+      return Promise.resolve({
+        ok: false,
+        message: "Action is already in progress.",
+      });
+    }
+
+    const hostToken =
+      creds?.hostToken ?? getSessionHostToken(this.meetingCode) ?? undefined;
+    const payload = payloadBuilder(hostToken);
+
+    return new Promise<HostControlResult>((resolve) => {
+      const pending: PendingHostCommand = {
+        action,
+        targetPeerId,
+        resolve,
+        timer: null,
+      };
+      pending.timer = setTimeout(() => {
+        const idx = this.pendingHostCommands.indexOf(pending);
+        if (idx !== -1) {
+          this.pendingHostCommands.splice(idx, 1);
+        }
+        resolve({
+          ok: false,
+          message: "Host control request timed out.",
+        });
+      }, 5000);
+
+      this.pendingHostCommands.push(pending);
+      const sent = this.sendJson(payload);
+      if (!sent) {
+        const idx = this.pendingHostCommands.indexOf(pending);
+        if (idx !== -1) {
+          this.pendingHostCommands.splice(idx, 1);
+        }
+        if (pending.timer !== null) {
+          clearTimeout(pending.timer);
+        }
+        resolve({
+          ok: false,
+          message: "Unable to send host command over WebSocket.",
+        });
+      }
+    });
+  }
+
+  mutePeer(targetPeerId: number): Promise<HostControlResult> {
+    return this.dispatchHostCommand(
+      "mute_peer",
+      (hostToken) => ({
+        type: "mute_peer",
+        target_peer_id: targetPeerId,
+        ...(hostToken ? { host_token: hostToken } : {}),
+      }),
+      targetPeerId,
+    );
+  }
+
+  muteAll(): Promise<HostControlResult> {
+    return this.dispatchHostCommand("mute_all", (hostToken) => ({
+      type: "mute_all",
+      ...(hostToken ? { host_token: hostToken } : {}),
+    }));
+  }
+
+  kickPeer(targetPeerId: number, reason?: string): Promise<HostControlResult> {
+    return this.dispatchHostCommand(
+      "kick_peer",
+      (hostToken) => ({
+        type: "kick_peer",
+        target_peer_id: targetPeerId,
+        ...(reason ? { reason } : {}),
+        ...(hostToken ? { host_token: hostToken } : {}),
+      }),
+      targetPeerId,
+    );
+  }
+
   async endMeetingForAll(): Promise<{ ok: boolean; message?: string }> {
     if (this.disposed) {
       return { ok: false, message: "Meeting session is already closed." };
@@ -1255,19 +1475,13 @@ export class WebRTCRoomEngine {
       return;
     }
     this.intentionalClose = true;
+    this.resolveAllPendingHostCommands({
+      ok: false,
+      message: "Left meeting before command completed.",
+    });
     this.cleanupAllPeerConnections();
     this.stopAllLocalMedia();
-
-    if (this.ws) {
-      const socket = this.ws;
-      this.detachSocketListeners(socket);
-      this.ws = null;
-      try {
-        socket.close(1000, "Participant left meeting.");
-      } catch {
-        // Ignore already closed socket
-      }
-    }
+    this.closeSocketSafely(1000, "Participant left meeting.");
 
     this.authenticated = false;
     this.connectionState = "disconnected";
@@ -1279,19 +1493,13 @@ export class WebRTCRoomEngine {
       return;
     }
     this.intentionalClose = true;
+    this.resolveAllPendingHostCommands({
+      ok: false,
+      message: "Session disposed.",
+    });
     this.cleanupAllPeerConnections();
     this.stopAllLocalMedia();
-
-    if (this.ws) {
-      const socket = this.ws;
-      this.detachSocketListeners(socket);
-      this.ws = null;
-      try {
-        socket.close(1000, "Session disposed.");
-      } catch {
-        // Ignore already closed socket
-      }
-    }
+    this.closeSocketSafely(1000, "Session disposed.");
 
     this.authenticated = false;
     this.disposed = true;

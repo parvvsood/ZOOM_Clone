@@ -467,6 +467,14 @@ async def _handle_host_action(
             )
             return False
 
+        if target.is_host or target.participant_id == sender.participant_id:
+            await _send_error(
+                websocket,
+                "invalid_target",
+                "Host cannot target themselves with mute_peer.",
+            )
+            return False
+
         sent = await manager.send_to_peer(
             meeting_code,
             target.participant_id,
@@ -485,6 +493,13 @@ async def _handle_host_action(
             )
             return False
 
+        updated = await manager.update_media_state(
+            meeting_code,
+            target.participant_id,
+            target.connection_id,
+            audio_enabled=False,
+        )
+
         await manager.send_direct(
             websocket,
             {
@@ -493,6 +508,19 @@ async def _handle_host_action(
                 "target_peer_id": target.participant_id,
             },
         )
+        if updated is not None:
+            await manager.broadcast_to_room(
+                meeting_code,
+                {
+                    "type": "peer_media_updated",
+                    "meeting_code": meeting_code,
+                    "participant_id": updated.participant_id,
+                    "audio_enabled": updated.audio_enabled,
+                    "video_enabled": updated.video_enabled,
+                    "screen_sharing": updated.screen_sharing,
+                },
+                exclude_peer_id=updated.participant_id,
+            )
         return False
 
     if isinstance(msg, MuteAllMessage):
@@ -514,11 +542,23 @@ async def _handle_host_action(
             ),
             return_exceptions=True,
         )
-        affected_ids = [
-            target.participant_id
+        delivered_targets = [
+            target
             for target, ok in zip(non_host_targets, results, strict=True)
             if ok is True
         ]
+        updated_peers = []
+        for target in delivered_targets:
+            updated = await manager.update_media_state(
+                meeting_code,
+                target.participant_id,
+                target.connection_id,
+                audio_enabled=False,
+            )
+            if updated is not None:
+                updated_peers.append(updated)
+
+        affected_ids = [t.participant_id for t in delivered_targets]
         await manager.send_direct(
             websocket,
             {
@@ -527,6 +567,19 @@ async def _handle_host_action(
                 "affected_peer_ids": affected_ids,
             },
         )
+        for updated in updated_peers:
+            await manager.broadcast_to_room(
+                meeting_code,
+                {
+                    "type": "peer_media_updated",
+                    "meeting_code": meeting_code,
+                    "participant_id": updated.participant_id,
+                    "audio_enabled": updated.audio_enabled,
+                    "video_enabled": updated.video_enabled,
+                    "screen_sharing": updated.screen_sharing,
+                },
+                exclude_peer_id=updated.participant_id,
+            )
         return False
 
     if isinstance(msg, KickPeerMessage):

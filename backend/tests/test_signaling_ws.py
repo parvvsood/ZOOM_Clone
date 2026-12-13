@@ -700,6 +700,7 @@ def test_authorized_host_mute_kick_and_end_meeting_lifecycle(
                 "type": "authenticate",
                 "participant_id": guest1_id,
                 "participant_token": guest1_token,
+                "audio_enabled": True,
             }
         )
         guest1_ws.receive_json()
@@ -710,18 +711,34 @@ def test_authorized_host_mute_kick_and_end_meeting_lifecycle(
                 "type": "authenticate",
                 "participant_id": guest2_id,
                 "participant_token": guest2_token,
+                "audio_enabled": True,
             }
         )
         guest2_ws.receive_json()
         host_ws.receive_json()
         guest1_ws.receive_json()
 
-        # 1) Host mute_peer -> Guest 1 only
+        # 0) Host cannot mute self or unknown target
+        host_ws.send_json({"type": "mute_peer", "target_peer_id": host_id})
+        assert host_ws.receive_json()["code"] == "invalid_target"
+
+        host_ws.send_json({"type": "mute_peer", "target_peer_id": 999999})
+        assert host_ws.receive_json()["code"] == "invalid_target"
+
+        # 1) Host mute_peer -> Guest 1 receives force_mute; server updates state & broadcasts peer_media_updated
         host_ws.send_json({"type": "mute_peer", "target_peer_id": guest1_id})
         assert host_ws.receive_json() == {
             "type": "host_action_ack",
             "action": "mute_peer",
             "target_peer_id": guest1_id,
+        }
+        assert host_ws.receive_json() == {
+            "type": "peer_media_updated",
+            "meeting_code": code,
+            "participant_id": guest1_id,
+            "audio_enabled": False,
+            "video_enabled": False,
+            "screen_sharing": False,
         }
         assert guest1_ws.receive_json() == {
             "type": "force_mute",
@@ -729,15 +746,37 @@ def test_authorized_host_mute_kick_and_end_meeting_lifecycle(
             "participant_id": guest1_id,
             "by_peer_id": host_id,
         }
+        assert guest2_ws.receive_json() == {
+            "type": "peer_media_updated",
+            "meeting_code": code,
+            "participant_id": guest1_id,
+            "audio_enabled": False,
+            "video_enabled": False,
+            "screen_sharing": False,
+        }
 
-        # 2) Host mute_all -> Guests 1 & 2, host excluded
+        # 2) Host mute_all -> Guests 1 & 2, host excluded; server syncs & broadcasts
         host_ws.send_json({"type": "mute_all"})
         ack = host_ws.receive_json()
         assert ack["type"] == "host_action_ack"
         assert ack["action"] == "mute_all"
         assert set(ack["affected_peer_ids"]) == {guest1_id, guest2_id}
-        assert guest1_ws.receive_json()["type"] == "force_mute"
-        assert guest2_ws.receive_json()["type"] == "force_mute"
+        host_media_updates = [host_ws.receive_json(), host_ws.receive_json()]
+        assert {m["participant_id"] for m in host_media_updates} == {guest1_id, guest2_id}
+        assert all(m["type"] == "peer_media_updated" and m["audio_enabled"] is False for m in host_media_updates)
+
+        g1_msgs = [guest1_ws.receive_json(), guest1_ws.receive_json()]
+        assert any(m["type"] == "force_mute" for m in g1_msgs)
+        assert any(
+            m["type"] == "peer_media_updated" and m["participant_id"] == guest2_id
+            for m in g1_msgs
+        )
+        g2_msgs = [guest2_ws.receive_json(), guest2_ws.receive_json()]
+        assert any(m["type"] == "force_mute" for m in g2_msgs)
+        assert any(
+            m["type"] == "peer_media_updated" and m["participant_id"] == guest1_id
+            for m in g2_msgs
+        )
 
         # 3) Host cannot kick host
         host_ws.send_json({"type": "kick_peer", "target_peer_id": host_id})

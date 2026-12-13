@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { type RefObject, useRef, useState } from "react";
 import {
   LogOut,
   Mic,
@@ -22,6 +22,9 @@ interface MeetingToolbarProps {
   isParticipantsOpen: boolean;
   isHost: boolean;
   controlsDisabled: boolean;
+  participantsButtonRef?: RefObject<HTMLButtonElement | null>;
+  isEndConfirmOpen?: boolean;
+  onEndConfirmOpenChange?: (open: boolean) => void;
   onToggleAudio: () => Promise<void> | void;
   onToggleVideo: () => Promise<void> | void;
   onToggleScreenShare: () => Promise<void> | void;
@@ -38,6 +41,9 @@ export function MeetingToolbar({
   isParticipantsOpen,
   isHost,
   controlsDisabled,
+  participantsButtonRef,
+  isEndConfirmOpen,
+  onEndConfirmOpenChange,
   onToggleAudio,
   onToggleVideo,
   onToggleScreenShare,
@@ -45,7 +51,16 @@ export function MeetingToolbar({
   onLeaveMeeting,
   onEndMeetingForAll,
 }: MeetingToolbarProps) {
-  const [confirmOpen, setConfirmOpen] = useState(false);
+  const [internalConfirmOpen, setInternalConfirmOpen] = useState(false);
+  const confirmOpen =
+    isEndConfirmOpen !== undefined ? isEndConfirmOpen : internalConfirmOpen;
+  const setConfirmOpen = (open: boolean) => {
+    if (onEndConfirmOpenChange) {
+      onEndConfirmOpenChange(open);
+    } else {
+      setInternalConfirmOpen(open);
+    }
+  };
   const [isEnding, setIsEnding] = useState(false);
   const [endError, setEndError] = useState<string | null>(null);
   const leaveTriggerRef = useRef<HTMLButtonElement>(null);
@@ -166,6 +181,7 @@ export function MeetingToolbar({
           </button>
 
           <button
+            ref={participantsButtonRef}
             type="button"
             onClick={onToggleParticipants}
             aria-pressed={isParticipantsOpen}

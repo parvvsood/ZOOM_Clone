@@ -6,12 +6,14 @@ import { useParams, useRouter } from "next/navigation";
 import { AlertCircle, RefreshCw } from "lucide-react";
 
 import { MeetingToolbar } from "@/components/room/MeetingToolbar";
+import { ParticipantsPanel } from "@/components/room/ParticipantsPanel";
 import { TopMeetingBar } from "@/components/room/TopMeetingBar";
 import { VideoGrid } from "@/components/room/VideoGrid";
 import { useWebRTC } from "@/hooks/useWebRTC";
 import { ApiError, getMeeting } from "@/lib/api";
 import { normalizeMeetingCode } from "@/lib/meeting-utils";
 import { getPreJoinState } from "@/lib/prejoin-storage";
+import { setRoomExitNotice } from "@/lib/room-exit-notice";
 import { buildRoomTiles } from "@/lib/room-layout";
 import { type MeetingSummary, mapMeetingRecordToSummary } from "@/types/meeting";
 
@@ -26,8 +28,10 @@ function MeetingRoomContent() {
   const [meeting, setMeeting] = useState<MeetingSummary | null>(null);
   const [isLoadingMetadata, setIsLoadingMetadata] = useState(true);
   const [isParticipantsOpen, setIsParticipantsOpen] = useState(false);
+  const [isEndConfirmOpen, setIsEndConfirmOpen] = useState(false);
 
   const isMountedRef = useRef(true);
+  const participantsButtonRef = useRef<HTMLButtonElement>(null);
 
   const fallbackMeta = useSyncExternalStore(
     noopSubscribe,
@@ -53,10 +57,15 @@ function MeetingRoomContent() {
     isScreenSharing,
     error,
     notice,
+    terminatedReason,
+    terminatedMessage,
     toggleAudio,
     toggleVideo,
     startScreenShare,
     stopScreenShare,
+    mutePeer,
+    muteAll,
+    kickPeer,
     leaveRoom,
     endMeetingForAll,
     reconnect,
@@ -99,6 +108,25 @@ function MeetingRoomContent() {
     };
   }, [meetingCode]);
 
+  useEffect(() => {
+    if (!terminatedReason) {
+      return;
+    }
+
+    setRoomExitNotice({
+      meetingCode,
+      reason: terminatedReason,
+      message:
+        terminatedMessage ??
+        (terminatedReason === "kicked"
+          ? `You were removed from meeting ${meetingCode} by the host.`
+          : `Meeting ${meetingCode} has been ended by the host.`),
+      tone: terminatedReason === "kicked" ? "error" : "success",
+    });
+
+    router.replace("/");
+  }, [terminatedReason, terminatedMessage, meetingCode, router]);
+
   const isHost = Boolean(selfPeer?.is_host ?? fallbackRole === "host");
   const { tiles, screenShareTile } = buildRoomTiles({
     selfPeer,
@@ -120,6 +148,12 @@ function MeetingRoomContent() {
   const handleEndForAll = async () => {
     const result = await endMeetingForAll();
     if (result.ok) {
+      setRoomExitNotice({
+        meetingCode,
+        reason: "meeting_ended",
+        message: `Ended meeting ${meetingCode} for all participants.`,
+        tone: "success",
+      });
       router.push("/");
     }
     return result;
@@ -134,7 +168,9 @@ function MeetingRoomContent() {
   };
 
   const controlsDisabled =
-    connectionState === "error" || connectionState === "disconnected";
+    connectionState === "error" ||
+    connectionState === "disconnected" ||
+    terminatedReason !== null;
 
   return (
     <div className="flex h-dvh w-full flex-col overflow-hidden bg-[var(--color-room-bg)] text-white">
@@ -162,7 +198,7 @@ function MeetingRoomContent() {
             </div>
 
             <div className="flex items-center gap-2">
-              {connectionState === "disconnected" && (
+              {connectionState === "disconnected" && !terminatedReason && (
                 <button
                   type="button"
                   onClick={reconnect}
@@ -182,23 +218,13 @@ function MeetingRoomContent() {
           </div>
         )}
 
-        {notice && (
+        {notice && !error && (
           <div
             role="status"
+            aria-live="polite"
             className="shrink-0 rounded-xl border border-amber-400/30 bg-amber-950/40 px-4 py-2 text-xs text-amber-100"
           >
             {notice}
-          </div>
-        )}
-
-        {isParticipantsOpen && (
-          <div
-            role="status"
-            className="shrink-0 rounded-xl border border-[var(--color-room-border)] bg-[var(--color-room-surface)] px-4 py-2 text-xs text-slate-200"
-          >
-            Participants drawer integration ready ({tiles.length} active{" "}
-            {tiles.length === 1 ? "participant" : "participants"}; full
-            management panel arrives in Issue #13).
           </div>
         )}
 
@@ -216,7 +242,22 @@ function MeetingRoomContent() {
           </div>
         ) : null}
 
-        <VideoGrid tiles={tiles} screenShareTile={screenShareTile} />
+        <div className="flex min-h-0 flex-1 gap-3 lg:gap-4">
+          <VideoGrid tiles={tiles} screenShareTile={screenShareTile} />
+
+          <ParticipantsPanel
+            isOpen={isParticipantsOpen}
+            onClose={() => setIsParticipantsOpen(false)}
+            tiles={tiles}
+            isCurrentUserHost={isHost}
+            controlsDisabled={controlsDisabled}
+            returnFocusTo={participantsButtonRef}
+            onMutePeer={mutePeer}
+            onMuteAll={muteAll}
+            onKickPeer={kickPeer}
+            onRequestEndMeeting={() => setIsEndConfirmOpen(true)}
+          />
+        </div>
       </main>
 
       <MeetingToolbar
@@ -227,6 +268,9 @@ function MeetingRoomContent() {
         isParticipantsOpen={isParticipantsOpen}
         isHost={isHost}
         controlsDisabled={controlsDisabled}
+        participantsButtonRef={participantsButtonRef}
+        isEndConfirmOpen={isEndConfirmOpen}
+        onEndConfirmOpenChange={setIsEndConfirmOpen}
         onToggleAudio={toggleAudio}
         onToggleVideo={toggleVideo}
         onToggleScreenShare={handleToggleScreenShare}
