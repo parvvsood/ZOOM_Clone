@@ -278,6 +278,20 @@ describe("WebRTC config & signaling protocol utilities", () => {
       }),
       "wss://realtime.example.com/ws/rooms/987-654-3210",
     );
+    assert.equal(
+      buildRoomWebSocketUrl("9876543210", {
+        wsBaseUrl: "ws://realtime.example.com",
+        preferWss: true,
+      }),
+      "wss://realtime.example.com/ws/rooms/987-654-3210",
+    );
+    assert.equal(
+      buildRoomWebSocketUrl("9876543210", {
+        wsBaseUrl: "ws://localhost:8000",
+        preferWss: true,
+      }),
+      "ws://localhost:8000/ws/rooms/987-654-3210",
+    );
   });
 
   it("parses valid STUN/TURN ICE configs and falls back safely on malformed values", () => {

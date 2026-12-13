@@ -5,7 +5,15 @@ const DEFAULT_ICE_SERVERS: RTCIceServer[] = [
   { urls: "stun:stun.l.google.com:19302" },
 ];
 
-export function convertHttpUrlToWsUrl(baseUrl: string): string {
+function isLocalHostName(hostname: string): boolean {
+  const lower = hostname.toLowerCase();
+  return lower === "localhost" || lower === "127.0.0.1" || lower === "::1";
+}
+
+export function convertHttpUrlToWsUrl(
+  baseUrl: string,
+  preferWss?: boolean,
+): string {
   const trimmed = baseUrl.trim().replace(/\/+$/, "");
   if (!trimmed) {
     return "ws://localhost:8000";
@@ -18,10 +26,18 @@ export function convertHttpUrlToWsUrl(baseUrl: string): string {
     throw new Error(`Invalid backend base URL: "${baseUrl}"`);
   }
 
+  const securePage =
+    preferWss !== undefined
+      ? preferWss
+      : typeof window !== "undefined" && window.location?.protocol === "https:";
+
   if (parsed.protocol === "https:") {
     parsed.protocol = "wss:";
   } else if (parsed.protocol === "http:") {
-    parsed.protocol = "ws:";
+    parsed.protocol =
+      securePage && !isLocalHostName(parsed.hostname) ? "wss:" : "ws:";
+  } else if (parsed.protocol === "ws:" && securePage && !isLocalHostName(parsed.hostname)) {
+    parsed.protocol = "wss:";
   } else if (parsed.protocol !== "ws:" && parsed.protocol !== "wss:") {
     throw new Error(`Unsupported URL protocol "${parsed.protocol}" for WebSocket.`);
   }
@@ -32,6 +48,7 @@ export function convertHttpUrlToWsUrl(baseUrl: string): string {
 export function getWebSocketBaseUrl(overrides?: {
   wsBaseUrl?: string;
   apiBaseUrl?: string;
+  preferWss?: boolean;
 }): string {
   const explicitWs =
     overrides?.wsBaseUrl !== undefined
@@ -39,7 +56,7 @@ export function getWebSocketBaseUrl(overrides?: {
       : process.env.NEXT_PUBLIC_WS_BASE_URL?.trim();
 
   if (explicitWs && explicitWs.length > 0) {
-    return convertHttpUrlToWsUrl(explicitWs);
+    return convertHttpUrlToWsUrl(explicitWs, overrides?.preferWss);
   }
 
   const configuredApi =
@@ -49,12 +66,13 @@ export function getWebSocketBaseUrl(overrides?: {
 
   return convertHttpUrlToWsUrl(
     configuredApi && configuredApi.length > 0 ? configuredApi : DEFAULT_HTTP_API_URL,
+    overrides?.preferWss,
   );
 }
 
 export function buildRoomWebSocketUrl(
   meetingCode: string,
-  overrides?: { wsBaseUrl?: string; apiBaseUrl?: string },
+  overrides?: { wsBaseUrl?: string; apiBaseUrl?: string; preferWss?: boolean },
 ): string {
   const normalizedCode = normalizeMeetingCode(meetingCode);
   if (!normalizedCode) {
