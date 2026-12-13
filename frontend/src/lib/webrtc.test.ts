@@ -828,4 +828,82 @@ describe("WebRTC negotiation, ICE buffering, peer lifecycle, and cleanup", () =>
     });
     assert.equal(snapshots.length, countBeforeDispose);
   });
+
+  it("supports camera-less screen sharing via addTrack renegotiation and polite-peer glare rollback", async () => {
+    const screenTrack = new FakeTrack("video", "camless-screen");
+    const { engine, sockets, peerConnections } = createHarness({
+      credentials: {
+        participantId: 1,
+        displayName: "Host One",
+        role: "host",
+        participantToken: "p1",
+        hostToken: "h1",
+        muteMic: true,
+        turnOffCamera: true,
+      },
+      mediaDevices: {
+        getUserMedia: async () =>
+          new FakeMediaStream([]) as unknown as MediaStream,
+        getDisplayMedia: async () =>
+          new FakeMediaStream([
+            screenTrack as unknown as MediaStreamTrack,
+          ]) as unknown as MediaStream,
+      },
+    });
+
+    engine.start();
+    await flushMicrotasks();
+    const ws = sockets[0];
+    ws.open();
+    ws.emitServerMessage({
+      type: "room_state",
+      meeting_code: "123-456-7890",
+      self_peer: {
+        participant_id: 1,
+        display_name: "Host One",
+        is_host: true,
+        audio_enabled: false,
+        video_enabled: false,
+        screen_sharing: false,
+      },
+      peers: [
+        {
+          participant_id: 2,
+          display_name: "Guest Two",
+          is_host: false,
+          audio_enabled: false,
+          video_enabled: false,
+          screen_sharing: false,
+        },
+      ],
+    });
+    await flushMicrotasks();
+
+    const pc2 = peerConnections[0];
+    assert.equal(pc2.senders.length, 0);
+
+    // Start screen share without camera -> addTrack + renegotiation offer sent
+    await engine.startScreenShare();
+    assert.equal(engine.getSnapshot().isScreenSharing, true);
+    assert.equal(pc2.senders.length, 1);
+    assert.equal(pc2.senders[0]?.track?.id, "camless-screen");
+    assert.equal(pc2.offerCount, 1);
+
+    // Polite peer (1 < 2) receives colliding offer while have-local-offer -> rolls back cleanly and answers
+    ws.emitServerMessage({
+      type: "webrtc_offer",
+      from_peer_id: 2,
+      target_peer_id: 1,
+      sdp: { type: "offer", sdp: "colliding-offer-from-2" },
+    });
+    await flushMicrotasks();
+    assert.equal(pc2.answerCount, 1);
+
+    // Stopping screen share without camera replaces outgoing video track with null cleanly
+    await engine.stopScreenShare();
+    assert.equal(engine.getSnapshot().isScreenSharing, false);
+    assert.equal(screenTrack.stopped, true);
+    assert.equal(pc2.senders[0]?.track, null);
+    engine.dispose();
+  });
 });
