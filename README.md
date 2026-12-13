@@ -50,7 +50,7 @@ See [docs/architecture.md](docs/architecture.md) for detailed architecture diagr
 | **Real-Time Media** | WebRTC (`RTCPeerConnection`, `getUserMedia`, `getDisplayMedia`) + FastAPI WebSockets |
 | **Database** | SQLite (with SQLAlchemy ORM & `PRAGMA foreign_keys=ON`) |
 | **Testing** | Backend: `pytest`, `httpx`; Frontend: `node --test`, ESLint (`eslint-config-next`), `tsc --noEmit` |
-| **Containers & Docs** | Docker (`backend/Dockerfile`, `frontend/Dockerfile`), Docker Compose (`docker-compose.yml`), [docs/deployment.md](docs/deployment.md) |
+| **Containers & Docs** | Docker (`docker/backend.Dockerfile`, `frontend/Dockerfile`), Docker Compose (`docker-compose.yml`), [docs/deployment.md](docs/deployment.md) |
 
 ---
 
@@ -132,7 +132,7 @@ Open `http://localhost:3000`.
 
 ## Docker Setup (One-Command Local Evaluation)
 
-The repository includes multi-stage / non-root `backend/Dockerfile`, `frontend/Dockerfile`, and root `docker-compose.yml`:
+The repository includes multi-stage / non-root `docker/backend.Dockerfile`, `frontend/Dockerfile`, and root `docker-compose.yml`:
 - Persists SQLite data across container restarts using the named Docker volume `backend_data` mounted at `/app/data`.
 - Runs `uvicorn` with `--workers 1` to match in-memory `SignalingManager` room state.
 - Passes `NEXT_PUBLIC_*` build args cleanly without baking secrets into images.
@@ -205,7 +205,7 @@ See **[docs/deployment.md](docs/deployment.md)** for complete step-by-step instr
 - **WebRTC P2P Mesh Scaling:** Best suited for small-to-medium meetings (~2–8 participants). Larger rooms would benefit from an SFU (e.g. LiveKit or mediasoup).
 - **SQLite on Free Cloud Tiers:** Ephemeral container storage resets on deploy/restart; persistent meeting history in cloud deployments requires attaching a persistent volume/disk or switching `DATABASE_URL` to managed PostgreSQL.
 - **NAT Traversal:** Public STUN handles most home/office networks; external symmetric NATs or enterprise firewalls require a TURN server configured in `NEXT_PUBLIC_ICE_SERVERS`.
-- **Docker Verification Note:** Docker configuration files (`backend/Dockerfile`, `frontend/Dockerfile`, `docker-compose.yml`) are provided ready for use; local Docker image builds depend on having Docker Engine installed on the evaluation machine.
+- **Docker Verification Note:** Docker configuration files (`docker/backend.Dockerfile`, `frontend/Dockerfile`, `docker-compose.yml`) are provided ready for use; local Docker image builds depend on having Docker Engine installed on the evaluation machine.
 
 ---
 
@@ -213,6 +213,8 @@ See **[docs/deployment.md](docs/deployment.md)** for complete step-by-step instr
 
 ```text
 ZOOM-Clone/
+├── docker/
+│   └── backend.Dockerfile
 ├── backend/
 │   ├── app/
 │   │   ├── api/routes/          # health.py, meetings.py, rooms.py (WS)
@@ -224,7 +226,6 @@ ZOOM-Clone/
 │   ├── tests/                   # pytest test suites (DB, REST API, WebSockets, prod config)
 │   ├── .dockerignore
 │   ├── .env.example
-│   ├── Dockerfile
 │   └── requirements.txt
 ├── frontend/
 │   ├── src/
