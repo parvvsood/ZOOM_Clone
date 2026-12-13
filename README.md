@@ -2,7 +2,7 @@
 
 A full-stack Zoom-inspired video conferencing web application built with **Next.js (App Router)**, **FastAPI**, **WebSockets**, **WebRTC**, and **SQLite**.
 
-> **Status:** Milestone 1 (Issue #2) — Next.js frontend and FastAPI backend scaffolded with environment configuration and health check.
+> **Status:** Milestone 6 (Issue #14) — Complete dashboard, pre-join lobby, WebRTC peer mesh, WebSocket signaling, participants & host controls, and automated verification suite.
 
 ---
 
@@ -26,7 +26,7 @@ A full-stack Zoom-inspired video conferencing web application built with **Next.
 | **Backend** | Python, FastAPI, Uvicorn, Pydantic v2, Pydantic Settings |
 | **Signaling** | FastAPI WebSockets (`/ws/rooms/{code}`) |
 | **Database** | SQLite + SQLAlchemy ORM |
-| **Testing** | `pytest`, `httpx`, Next.js ESLint & TypeScript compiler (`tsc --noEmit`) |
+| **Testing** | `pytest`, `httpx`, Node.js built-in test runner (`node --test`), ESLint, `tsc --noEmit` |
 
 ---
 
@@ -74,8 +74,8 @@ ZOOM-Clone/
 
 ```powershell
 cd backend
-py -3.12 -m venv .venv
-.venv\Scripts\Activate.ps1
+python -m venv .venv
+.venv\Scripts\Activate.ps1   # On macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
 Copy-Item .env.example .env
 uvicorn app.main:app --reload --port 8000
@@ -116,10 +116,36 @@ NEXT_PUBLIC_ICE_SERVERS=[{"urls":"stun:stun.l.google.com:19302"}]
 
 ---
 
-## Planned Verification & Testing (Available After Issue #14)
+## Automated Verification & Testing
 
-- **Backend tests:** `pytest` inside `backend/`
-- **Frontend checks:** `npm run lint`, `npx tsc --noEmit`, and `npm run build` inside `frontend/`
+Every documented check runs from a clean local state without requiring a pre-populated database or physical camera/microphone hardware.
+
+### Backend Verification (`backend/`)
+
+Activate the virtual environment first (`.venv\Scripts\Activate.ps1` on Windows PowerShell or `source .venv/bin/activate` on macOS/Linux), then run:
+
+```powershell
+cd backend
+python -m pytest -v
+python -m compileall -q app tests
+```
+
+The backend suite uses isolated temporary SQLite databases via `pytest` `tmp_path` fixtures covering ORM constraints, legacy SQLite schema upgrades, REST validation/authorization, and WebSocket signaling/host controls.
+
+### Frontend Verification (`frontend/`)
+
+```powershell
+cd frontend
+npm test
+npm run lint
+npx tsc --noEmit
+npm run build
+```
+
+- `npm test`: Runs Node's test runner (`node --test`) across meeting parsing/validation, REST API client, dashboard actions, pre-join media fallbacks, WebRTC signaling/negotiation/cleanup, room grid layouts, and host controls tests.
+- `npm run lint`: Runs ESLint (`eslint-config-next`).
+- `npx tsc --noEmit`: Runs strict TypeScript typechecking.
+- `npm run build`: Builds the optimized Next.js production bundle.
 
 ---
 

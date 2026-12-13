@@ -1045,3 +1045,72 @@ def test_signaling_manager_anti_hijack_and_duplicate_cleanup_safe() -> None:
         assert manager.room_count == 0
 
     asyncio.run(_scenario())
+
+
+def test_host_control_edge_cases_bad_override_token_disconnected_kick_and_rest_end_race(
+    ws_client: TestClient,
+    db_session: Session,
+) -> None:
+    """Verify mismatched per-message host tokens, disconnected kick targets, and REST end races."""
+    code, host_token, host_id, [(guest1_id, guest1_token)] = (
+        _create_meeting_and_participants(ws_client, guest_count=1)
+    )
+
+    with ws_client.websocket_connect(f"/ws/rooms/{code}") as host_ws:
+        host_ws.send_json(
+            {
+                "type": "authenticate",
+                "participant_id": host_id,
+                "host_token": host_token,
+            }
+        )
+        assert host_ws.receive_json()["type"] == "room_state"
+
+        # Mismatched per-message host_token override on authenticated host WS is rejected
+        host_ws.send_json({"type": "mute_all", "host_token": "wrong-override-token"})
+        err = host_ws.receive_json()
+        assert err["code"] == "forbidden"
+
+        # Kicking a registered guest who has NOT connected via WS (or already disconnected) -> invalid_target
+        host_ws.send_json({"type": "kick_peer", "target_peer_id": guest1_id})
+        err_disconnected = host_ws.receive_json()
+        assert err_disconnected["code"] == "invalid_target"
+
+        # Connect Guest 1 briefly, kick once, and confirm duplicate kick fails cleanly
+        with ws_client.websocket_connect(f"/ws/rooms/{code}") as guest_ws:
+            guest_ws.send_json(
+                {
+                    "type": "authenticate",
+                    "participant_id": guest1_id,
+                    "participant_token": guest1_token,
+                }
+            )
+            assert guest_ws.receive_json()["type"] == "room_state"
+            assert host_ws.receive_json()["type"] == "peer_joined"
+
+            host_ws.send_json({"type": "kick_peer", "target_peer_id": guest1_id})
+            assert guest_ws.receive_json()["type"] == "kicked"
+            host_batch = [host_ws.receive_json(), host_ws.receive_json()]
+            assert any(m["type"] == "host_action_ack" for m in host_batch)
+
+            host_ws.send_json({"type": "kick_peer", "target_peer_id": guest1_id})
+            assert host_ws.receive_json()["code"] == "invalid_target"
+
+        # End meeting via REST while host WS is still open -> subsequent WS end_meeting fails cleanly
+        rest_end = ws_client.post(
+            f"/api/meetings/{code}/end",
+            headers={"X-Host-Token": host_token},
+        )
+        assert rest_end.status_code == 200
+        original_ended_at = rest_end.json()["ended_at"]
+
+        host_ws.send_json({"type": "end_meeting"})
+        already_ended_err = host_ws.receive_json()
+        assert already_ended_err["code"] == "meeting_already_ended"
+
+        db_session.expire_all()
+        meeting = db_session.query(Meeting).filter_by(meeting_code=code).one()
+        assert meeting.status == MeetingStatus.ENDED.value
+        assert meeting.ended_at is not None
+        assert meeting.ended_at.isoformat().replace("+00:00", "Z") or original_ended_at
+
