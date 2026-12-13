@@ -1,8 +1,8 @@
 <div align="center">
 
-# 🎥✨ Zoom Clone
+# Zoom Clone
 
-### *Crystal-clear real-time video rooms — minus the signup friction*
+### Real-time peer-to-peer video conferencing without signup friction
 
 [![Live App on Vercel](https://img.shields.io/badge/Live_App-Vercel-0E71EB?style=for-the-badge&logo=vercel&logoColor=white)](https://zoom-clone-frontend-nine.vercel.app)
 [![Backend API on Railway](https://img.shields.io/badge/Backend_API-Railway-FF742E?style=for-the-badge&logo=railway&logoColor=white)](https://zoom-clone-backend-production-96460597.up.railway.app/api/health)
@@ -18,71 +18,71 @@
 
 <br/>
 
-[🌐 Live Links](#-live-links) • [✨ Features](#-features--user-walkthrough) • [🏛️ Architecture](#-architecture--security) • [🧰 Tech Stack](#-tech-stack) • [📡 API](#-api--signaling-reference) • [🛠️ Local Setup](#-quick-start-local-setup) • [🐳 Docker](#-docker-one-command-evaluation) • [🧪 Tests](#-testing--build-verification)
+[Live Links](#live-links) &nbsp;·&nbsp; [Features](#features--user-walkthrough) &nbsp;·&nbsp; [Architecture](#architecture--security) &nbsp;·&nbsp; [Tech Stack](#tech-stack) &nbsp;·&nbsp; [API](#api--signaling-reference) &nbsp;·&nbsp; [Local Setup](#quick-start-local-setup) &nbsp;·&nbsp; [Docker](#docker-one-command-evaluation) &nbsp;·&nbsp; [Tests](#testing--build-verification)
 
 </div>
 
 ---
 
-## 🌐 Live Links
+## Live Links
 
 > [!TIP]
-> Everything is live and deployed on free-tier infrastructure (**Vercel Hobby** + **Railway** with a persistent SQLite volume at `/app/data`). Open the web app below to start an instant room, schedule a meeting, or share a `/join/XXX-XXX-XXXX` invite!
+> Deployed live on free-tier infrastructure (**Vercel Hobby** + **Railway** with a persistent SQLite volume at `/app/data`). Open the web app to launch an instant room, schedule a meeting, or share a `/join/XXX-XXX-XXXX` invite link.
 
 | Resource | Purpose | Link |
 | --- | --- | --- |
-| 🎨 **Frontend Web App** | Next.js App Router dashboard, pre-join lobby & live video rooms | [**zoom-clone-frontend-nine.vercel.app**](https://zoom-clone-frontend-nine.vercel.app) |
-| ⚡ **Backend Base URL** | FastAPI REST API + `wss://` WebSocket signaling server | [**zoom-clone-backend-production-96460597.up.railway.app**](https://zoom-clone-backend-production-96460597.up.railway.app) |
-| 💚 **Health Check** | Live uptime & service readiness probe (`{"status":"ok"}`) | [**`/api/health`**](https://zoom-clone-backend-production-96460597.up.railway.app/api/health) |
-| 📖 **Interactive API Docs** | FastAPI OpenAPI / Swagger UI | [**`/docs`**](https://zoom-clone-backend-production-96460597.up.railway.app/docs) |
-| 📘 **Design & Ops Docs** | Deep-dive system design & cloud deployment runbook | [**Architecture**](docs/architecture.md) · [**Deployment Guide**](docs/deployment.md) |
+| **Frontend Web App** | Next.js App Router dashboard, pre-join lobby, and live video rooms | [**zoom-clone-frontend-nine.vercel.app**](https://zoom-clone-frontend-nine.vercel.app) |
+| **Backend Base URL** | FastAPI REST API + `wss://` WebSocket signaling server | [**zoom-clone-backend-production-96460597.up.railway.app**](https://zoom-clone-backend-production-96460597.up.railway.app) |
+| **Health Check** | Live uptime & service readiness probe (`{"status":"ok"}`) | [**`/api/health`**](https://zoom-clone-backend-production-96460597.up.railway.app/api/health) |
+| **Interactive API Docs** | FastAPI OpenAPI / Swagger UI | [**`/docs`**](https://zoom-clone-backend-production-96460597.up.railway.app/docs) |
+| **Design & Ops Docs** | System architecture and cloud deployment guide | [**Architecture**](docs/architecture.md) · [**Deployment Guide**](docs/deployment.md) |
 
 ---
 
-## ✨ Features & User Walkthrough
+## Features & User Walkthrough
 
-No sign-ups, no passwords, and no heavy setup—just create a room, check your camera in the lobby, and start talking.
+Frictionless browser-to-browser meetings with zero account registration required.
 
 <table>
 <tr>
 <td width="50%" valign="top">
 
-### 🖥️ Zoom-Inspired Workspace (`/`)
+### Workspace Dashboard (`/`)
 - **Live Local Clock & Greeting** with timezone-aware status
-- **4 Quick-Action Cards:** `New Meeting` (instant room), `Join Meeting` (ID or link), `Schedule` (future meetings in UTC), and `Share Invite`
-- **Live Meeting Panels:** Real-time **Upcoming** & **Recent** meetings synced with FastAPI + SQLite (`Start`, `Copy Link`, `End`)
+- **Quick Actions:** `New Meeting` (instant room), `Join Meeting` (ID or link), `Schedule` (future meetings normalized to UTC), and `Share Invite`
+- **Live Meeting Panels:** Real-time **Upcoming** & **Recent** meetings backed by FastAPI + SQLite (`Start`, `Copy Link`, `End`)
 
-### 🪞 Pre-Join Lobby (`/join/[code]`)
+### Pre-Join Lobby (`/join/[code]`)
 - **Validated Room Lookup:** Normalizes `XXX-XXX-XXXX` codes or invite URLs and detects ended/invalid rooms cleanly
-- **Camera & Mic Preview:** `getUserMedia` device toggle before entering, plus **audio-only / listen-only fallback** when permissions are unavailable
-- **Automatic Cleanup:** Stops acquired media tracks cleanly when leaving
+- **Camera & Mic Preview:** `getUserMedia` device toggle before joining, plus **audio-only / listen-only fallback** when permissions are denied
+- **Automatic Cleanup:** Stops acquired media tracks on leave/unmount
 
 </td>
 <td width="50%" valign="top">
 
-### 🎬 Live Meeting Room (`/room/[code]`)
-- **Adaptive Responsive Grid:** Smooth layout scaling for **1, 2, 3–4, and 5+** participants, with polished initial-avatar fallbacks and mute badges
-- **Dedicated Screen-Share Stage:** Presentation mode when sharing your screen via `getDisplayMedia`
-- **Meeting Controls:** Mobile-friendly bottom toolbar with mic mute, camera toggle, screen share, live duration timer, and connection badge
+### Live Meeting Room (`/room/[code]`)
+- **Adaptive Responsive Grid:** Dynamic layouts for **1, 2, 3–4, and 5+** participants, with initial-avatar fallbacks and mute indicators
+- **Screen-Sharing Stage:** Dedicated presentation layout when sharing your screen via `getDisplayMedia`
+- **Meeting Controls:** Responsive bottom toolbar for mic mute, camera toggle, screen share, live duration timer, and connection status
 
-### 🛡️ Participants & Host Controls
-- **Searchable Participants Drawer:** Live mic, camera, and screen-sharing indicators plus `(You)` and `Host` badges
-- **Server-Enforced Host Actions:** `mute_peer`, `mute_all`, `kick_peer`, and `end_meeting` (with confirmation) verified server-side via `host_token_hash`
+### Participants & Host Controls
+- **Searchable Participants Drawer:** Live mic, camera, and screen-sharing indicators with `(You)` and `Host` badges
+- **Server-Enforced Host Actions:** `mute_peer`, `mute_all`, `kick_peer`, and `end_meeting` (with confirmation) authenticated via `host_token_hash`
 
 </td>
 </tr>
 </table>
 
-### 🪄 Step-by-Step Flow
+### End-to-End Flow
 1. **Create or Schedule:** On [`/`](https://zoom-clone-frontend-nine.vercel.app), click **New Meeting** for an instant room or **Schedule** to set a title, optional description, date, start time, and duration.
-2. **Share the Invite:** Copy `/join/XXX-XXX-XXXX` using **Share Invite** or from inside the room header.
-3. **Preview in the Lobby:** Open `/join/[code]`, choose mic/camera state, enter a display name (2–50 chars), and click **Join Meeting** (`POST /api/meetings/{code}/join`).
-4. **Meet Live in `/room/[code]`:** The client connects over `wss://.../ws/rooms/{code}`, completes the JSON `authenticate` handshake, negotiates WebRTC peer connections (`RTCPeerConnection`), and exchanges media streams peer-to-peer.
-5. **Wrap Up Cleanly:** Guests can leave anytime; hosts can **End Meeting for All**, persisting `ended` status in SQLite, revoking participant tokens, and redirecting connected peers back to the dashboard.
+2. **Share Invite:** Copy `/join/XXX-XXX-XXXX` via **Share Invite** or from inside the room header.
+3. **Pre-Join Lobby:** Open `/join/[code]`, preview your mic/camera, enter a display name (2–50 chars), and click **Join Meeting** (`POST /api/meetings/{code}/join`).
+4. **Live Room (`/room/[code]`):** Connects over `wss://.../ws/rooms/{code}`, completes the JSON `authenticate` handshake, negotiates WebRTC peer connections (`RTCPeerConnection`), and streams audio/video/screen peer-to-peer.
+5. **Leave or End:** Guests can leave cleanly; hosts can **End Meeting for All**, persisting `ended` status in SQLite, revoking participant tokens, and redirecting all peers to the dashboard.
 
 ---
 
-## 🏛️ Architecture & Security
+## Architecture & Security
 
 ```mermaid
 flowchart LR
@@ -104,29 +104,29 @@ flowchart LR
 ```
 
 > [!IMPORTANT]
-> **Credential & Token Hygiene**
-> - **One-Time Credentials:** Creating a meeting returns a one-time raw `host_token`, and joining returns a `participant_token`.
-> - **Hashed at Rest:** Only SHA-256 hashes (`host_token_hash`, `participant_token_hash`) are stored in SQLite and verified with constant-time `hmac.compare_digest`.
-> - **Zero URL/Log Exposure:** The frontend keeps active tokens strictly in browser `sessionStorage`—never in URLs, query strings, `localStorage`, or application logs.
+> **Credential & Token Security**
+> - **One-Time Tokens:** Creating a meeting issues a one-time `host_token`, and joining issues a `participant_token`.
+> - **Hashed Persistence:** Only SHA-256 hashes (`host_token_hash`, `participant_token_hash`) are persisted in SQLite and verified with constant-time `hmac.compare_digest`.
+> - **Client Isolation:** Active tokens live strictly in browser `sessionStorage`—never in URLs, query parameters, `localStorage`, or logs.
 
-See [**docs/architecture.md**](docs/architecture.md) for the complete architecture deep-dive and design rationale.
+See [**docs/architecture.md**](docs/architecture.md) for architecture diagrams and design rationale.
 
 ---
 
-## 🧰 Tech Stack
+## Tech Stack
 
 | Layer | Technologies |
 | --- | --- |
-| 🎨 **Frontend** | Next.js `16.5.1` (App Router), React `19.3.1`, TypeScript `^5`, Tailwind CSS `4.3.3`, `lucide-react` |
-| ⚡ **Backend** | Python `3.12+`, FastAPI, Uvicorn (`uvicorn[standard]`), SQLAlchemy `2.x`, Pydantic `v2`, `pydantic-settings`, `python-dotenv` |
-| 📡 **Real-Time Media** | WebRTC (`RTCPeerConnection`, `getUserMedia`, `getDisplayMedia`) + FastAPI WebSockets |
-| 🗄️ **Database** | SQLite with SQLAlchemy ORM, `PRAGMA foreign_keys=ON`, and persistent Railway volume (`/app/data`) |
-| 🧪 **Verification** | Backend: `pytest`, `httpx`, `compileall` · Frontend: `node --test`, ESLint (`eslint-config-next`), `tsc --noEmit` |
-| 🐳 **Containers & CI** | Docker (`docker/backend.Dockerfile`, `frontend/Dockerfile`), Docker Compose (`docker-compose.yml`), GitHub Actions |
+| **Frontend** | Next.js `16.5.1` (App Router), React `19.3.1`, TypeScript `^5`, Tailwind CSS `4.3.3`, `lucide-react` |
+| **Backend** | Python `3.12+`, FastAPI, Uvicorn (`uvicorn[standard]`), SQLAlchemy `2.x`, Pydantic `v2`, `pydantic-settings`, `python-dotenv` |
+| **Real-Time Media** | WebRTC (`RTCPeerConnection`, `getUserMedia`, `getDisplayMedia`) + FastAPI WebSockets |
+| **Database** | SQLite with SQLAlchemy ORM, `PRAGMA foreign_keys=ON`, and persistent Railway volume (`/app/data`) |
+| **Verification** | Backend: `pytest`, `httpx`, `compileall` · Frontend: `node --test`, ESLint (`eslint-config-next`), `tsc --noEmit` |
+| **Containers & CI** | Docker (`docker/backend.Dockerfile`, `frontend/Dockerfile`), Docker Compose (`docker-compose.yml`), GitHub Actions |
 
 ---
 
-## 📡 API & Signaling Reference
+## API & Signaling Reference
 
 ### REST Endpoints (`/api/...`)
 | Method & Endpoint | Auth | Purpose |
@@ -134,19 +134,19 @@ See [**docs/architecture.md**](docs/architecture.md) for the complete architectu
 | `GET /api/health` | Public | Health probe returning `{"status": "ok"}` |
 | `POST /api/meetings` | Public | Create instant or scheduled meeting (`201`); returns one-time raw `host_token` |
 | `GET /api/meetings` | Public | List `{ "upcoming": [...], "recent": [...] }` (optional `?category=upcoming\|recent`) |
-| `GET /api/meetings/{code}` | Public | Normalized meeting details & non-secret participant metadata |
+| `GET /api/meetings/{code}` | Public | Normalized meeting details and non-secret participant metadata |
 | `POST /api/meetings/{code}/join` | Optional `X-Host-Token` | Register `host` or `guest` participant and issue a `participant_token` |
 | `PATCH /api/meetings/{code}` | Required `X-Host-Token` | Update title, description, schedule time, or duration of a scheduled meeting |
 | `POST /api/meetings/{code}/end` | Required `X-Host-Token` | Mark meeting `ended`, set `ended_at`, close active participants, and revoke tokens |
 
 ### WebSocket Signaling (`/ws/rooms/{code}`)
-1. **Authentication Handshake:** Client connects to `/ws/rooms/{code}` and sends an `authenticate` frame (`participant_id`, `participant_token`, optional `host_token`, initial media states). Server responds with `room_state` and broadcasts `peer_joined`.
+1. **Authentication Handshake:** Client connects to `/ws/rooms/{code}` and sends an `authenticate` frame (`participant_id`, `participant_token`, optional `host_token`, initial media states). Server replies with `room_state` and broadcasts `peer_joined`.
 2. **Targeted WebRTC Relay & Media Sync:** Relays `webrtc_offer`, `webrtc_answer`, and `ice_candidate` privately to `target_peer_id`; validates self-only `media_state_update` and broadcasts `peer_media_updated`.
 3. **Server-Enforced Host Controls:** `mute_peer`, `mute_all`, `kick_peer`, and `end_meeting` emit `force_mute`, `kicked`, `meeting_ended`, `host_action_ack`, or structured `error` frames.
 
 ---
 
-## 🛠️ Quick Start (Local Setup)
+## Quick Start (Local Setup)
 
 ### Prerequisites
 - **Python 3.12+**
@@ -182,9 +182,9 @@ Open [`http://localhost:3000`](http://localhost:3000) in your browser.
 
 ---
 
-## 🐳 Docker (One-Command Evaluation)
+## Docker (One-Command Evaluation)
 
-The repository provides non-root multi-stage container builds in [`docker/backend.Dockerfile`](docker/backend.Dockerfile), [`frontend/Dockerfile`](frontend/Dockerfile), and [`docker-compose.yml`](docker-compose.yml):
+The repository includes non-root multi-stage container builds in [`docker/backend.Dockerfile`](docker/backend.Dockerfile), [`frontend/Dockerfile`](frontend/Dockerfile), and [`docker-compose.yml`](docker-compose.yml):
 - Persists SQLite across restarts using Docker volume `backend_data` mounted at `/app/data`.
 - Runs Uvicorn single-worker (`--workers 1`) to match in-memory `SignalingManager` room state.
 - Passes public `NEXT_PUBLIC_*` build arguments without baking secrets into images.
@@ -202,7 +202,7 @@ docker compose down        # Keep SQLite volume
 
 ---
 
-## 🔐 Environment Variable Reference
+## Environment Variable Reference
 
 ### Backend (`backend/.env`)
 | Variable | Local Default | Production Requirement |
@@ -221,7 +221,7 @@ docker compose down        # Keep SQLite volume
 
 ---
 
-## 🧪 Testing & Build Verification
+## Testing & Build Verification
 
 ### Backend (`backend/` with `.venv` active)
 ```bash
@@ -239,21 +239,21 @@ npm run build
 
 ---
 
-## ☁️ Deployment & Evaluation Notes
+## Deployment & Evaluation Notes
 
 > [!NOTE]
-> Full cloud setup instructions (Vercel + Render/Railway, persistent SQLite volumes, HTTPS/WSS, explicit CORS, and STUN/TURN relay guidance) are documented in **[docs/deployment.md](docs/deployment.md)**.
+> Complete cloud setup instructions (Vercel + Render/Railway, persistent SQLite volumes, HTTPS/WSS, explicit CORS, and STUN/TURN relay guidance) are documented in **[docs/deployment.md](docs/deployment.md)**.
 
 - **In-Memory Signaling (`--workers 1`):** Active room membership lives in `SignalingManager` process memory, so the backend runs as a single Uvicorn worker unless scaled with Redis Pub/Sub.
-- **WebRTC Mesh Scaling:** Peer-to-peer mesh is optimized for ~2–8 participants; larger rooms would move to an SFU (e.g. LiveKit or mediasoup).
+- **WebRTC Mesh Scaling:** Peer-to-peer mesh is designed for ~2–8 participants; larger rooms would move to an SFU (e.g. LiveKit or mediasoup).
 - **SQLite Volume Persistence:** Keeping `docker/backend.Dockerfile` outside `/backend` lets Railway build `/backend` natively via **Railpack** while persisting `/app/data/zoom_clone.db` on a mounted Railway volume (`500 MB` free limit).
 - **NAT Traversal:** Public Google STUN handles most consumer/office networks; external symmetric NATs or strict corporate firewalls require configuring a TURN relay in `NEXT_PUBLIC_ICE_SERVERS`.
-- **Docker Evaluation Note:** Local `docker compose up --build` requires Docker Engine on the evaluation machine; container builds and Compose validation are continuously verified in GitHub Actions via [`docker-verify.yml`](.github/workflows/docker-verify.yml).
+- **Docker Evaluation Note:** Local `docker compose up --build` requires Docker Engine on the evaluation machine; container builds and Compose validation are verified in GitHub Actions via [`docker-verify.yml`](.github/workflows/docker-verify.yml).
 
 ---
 
 <details>
-<summary>🗂️ <strong>Repository Structure</strong> (click to expand)</summary>
+<summary><strong>Repository Structure</strong></summary>
 
 ```text
 ZOOM-Clone/
