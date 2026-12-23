@@ -7,7 +7,6 @@
 [![Live App on Vercel](https://img.shields.io/badge/Live_App-Vercel-0E71EB?style=for-the-badge&logo=vercel&logoColor=white)](https://zoom-clone-frontend-nine.vercel.app)
 [![Backend API on Railway](https://img.shields.io/badge/Backend_API-Railway-FF742E?style=for-the-badge&logo=railway&logoColor=white)](https://zoom-clone-backend-production-96460597.up.railway.app/api/health)
 [![Swagger API Docs](https://img.shields.io/badge/API_Docs-Swagger_UI-10B981?style=for-the-badge&logo=fastapi&logoColor=white)](https://zoom-clone-backend-production-96460597.up.railway.app/docs)
-[![Docker CI](https://img.shields.io/github/actions/workflow/status/parvvsood/ZOOM_Clone/docker-verify.yml?branch=main&style=for-the-badge&label=Docker_CI&logo=githubactions&logoColor=white)](https://github.com/parvvsood/ZOOM_Clone/actions/workflows/docker-verify.yml)
 
 ![Next.js](https://img.shields.io/badge/Next.js_16.5-111827?style=flat-square&logo=nextdotjs&logoColor=white)
 ![React](https://img.shields.io/badge/React_19-0EA5E9?style=flat-square&logo=react&logoColor=white)
@@ -18,7 +17,7 @@
 
 <br/>
 
-[Live Links](#live-links) &nbsp;·&nbsp; [Features](#features--user-walkthrough) &nbsp;·&nbsp; [Architecture](#architecture--security) &nbsp;·&nbsp; [Tech Stack](#tech-stack) &nbsp;·&nbsp; [API](#api--signaling-reference) &nbsp;·&nbsp; [Local Setup](#quick-start-local-setup) &nbsp;·&nbsp; [Docker](#docker-one-command-evaluation) &nbsp;·&nbsp; [Tests](#testing--build-verification)
+[Live Links](#live-links) &nbsp;·&nbsp; [Features](#features--user-walkthrough) &nbsp;·&nbsp; [Architecture](#architecture--security) &nbsp;·&nbsp; [Tech Stack](#tech-stack) &nbsp;·&nbsp; [API](#api--signaling-reference) &nbsp;·&nbsp; [Local Setup](#quick-start-local-setup) &nbsp;·&nbsp; [Tests](#testing--build-verification)
 
 </div>
 
@@ -122,7 +121,7 @@ See [**docs/architecture.md**](docs/architecture.md) for architecture diagrams a
 | **Real-Time Media** | WebRTC (`RTCPeerConnection`, `getUserMedia`, `getDisplayMedia`) + FastAPI WebSockets |
 | **Database** | SQLite with SQLAlchemy ORM, `PRAGMA foreign_keys=ON`, and persistent Railway volume (`/app/data`) |
 | **Verification** | Backend: `pytest`, `httpx`, `compileall` · Frontend: `node --test`, ESLint (`eslint-config-next`), `tsc --noEmit` |
-| **Containers & CI** | Docker (`docker/backend.Dockerfile`, `frontend/Dockerfile`), Docker Compose (`docker-compose.yml`), GitHub Actions |
+| **Deployment** | Vercel Hobby (Next.js Frontend), Railway Railpack (FastAPI + Persistent SQLite Volume), [docs/deployment.md](docs/deployment.md) |
 
 ---
 
@@ -182,26 +181,6 @@ Open [`http://localhost:3000`](http://localhost:3000) in your browser.
 
 ---
 
-## Docker (One-Command Evaluation)
-
-The repository includes non-root multi-stage container builds in [`docker/backend.Dockerfile`](docker/backend.Dockerfile), [`frontend/Dockerfile`](frontend/Dockerfile), and [`docker-compose.yml`](docker-compose.yml):
-- Persists SQLite across restarts using Docker volume `backend_data` mounted at `/app/data`.
-- Runs Uvicorn single-worker (`--workers 1`) to match in-memory `SignalingManager` room state.
-- Passes public `NEXT_PUBLIC_*` build arguments without baking secrets into images.
-
-```bash
-docker compose up --build
-```
-- **Frontend:** `http://localhost:3000`
-- **Backend Health:** `http://localhost:8000/api/health`
-
-```bash
-docker compose down        # Keep SQLite volume
-# docker compose down -v   # Delete persistent SQLite volume too
-```
-
----
-
 ## Environment Variable Reference
 
 ### Backend (`backend/.env`)
@@ -246,9 +225,8 @@ npm run build
 
 - **In-Memory Signaling (`--workers 1`):** Active room membership lives in `SignalingManager` process memory, so the backend runs as a single Uvicorn worker unless scaled with Redis Pub/Sub.
 - **WebRTC Mesh Scaling:** Peer-to-peer mesh is designed for ~2–8 participants; larger rooms would move to an SFU (e.g. LiveKit or mediasoup).
-- **SQLite Volume Persistence:** Keeping `docker/backend.Dockerfile` outside `/backend` lets Railway build `/backend` natively via **Railpack** while persisting `/app/data/zoom_clone.db` on a mounted Railway volume (`500 MB` free limit).
+- **SQLite Volume Persistence:** In production on Railway, `/backend` builds natively via **Railpack** while persisting `/app/data/zoom_clone.db` on a mounted Railway volume (`500 MB` free limit).
 - **NAT Traversal:** Public Google STUN handles most consumer/office networks; external symmetric NATs or strict corporate firewalls require configuring a TURN relay in `NEXT_PUBLIC_ICE_SERVERS`.
-- **Docker Evaluation Note:** Local `docker compose up --build` requires Docker Engine on the evaluation machine; container builds and Compose validation are verified in GitHub Actions via [`docker-verify.yml`](.github/workflows/docker-verify.yml).
 
 ---
 
@@ -257,10 +235,6 @@ npm run build
 
 ```text
 ZOOM-Clone/
-├── .github/workflows/
-│   └── docker-verify.yml        # GitHub Actions Docker Buildx & Compose validation
-├── docker/
-│   └── backend.Dockerfile       # Backend container (kept outside /backend so Railway uses Railpack)
 ├── backend/
 │   ├── app/
 │   │   ├── api/routes/          # health.py, meetings.py
@@ -271,7 +245,6 @@ ZOOM-Clone/
 │   │   ├── services/            # meeting_service.py, signaling_manager.py
 │   │   └── main.py              # FastAPI app factory & lifespan
 │   ├── tests/                   # pytest suites (DB, REST API, WebSockets, prod config)
-│   ├── .dockerignore
 │   ├── .env.example
 │   └── requirements.txt
 ├── frontend/
@@ -280,14 +253,11 @@ ZOOM-Clone/
 │   │   ├── components/          # UI shell, dashboard cards/modals, pre-join, meeting room
 │   │   ├── hooks/               # useMediaDevices.ts, useWebRTC.ts
 │   │   └── lib/                 # api.ts, meeting-utils.ts, webrtc-manager.ts & unit tests
-│   ├── .dockerignore
 │   ├── .env.example
-│   ├── Dockerfile
 │   └── package.json
 ├── docs/
 │   ├── architecture.md
 │   └── deployment.md
-├── docker-compose.yml
 └── README.md
 ```
 

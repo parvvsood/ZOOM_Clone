@@ -18,11 +18,11 @@ This guide covers deploying the **Zoom Clone** application to production using *
 
 ## 2. Backend Deployment (Render or Railway)
 
-### Option A: Render (Python or Docker Web Service)
+### Option A: Render (Python Web Service)
 
 1. Connect the repository in Render and create a **Web Service**:
    - **Root Directory:** `backend`
-   - **Runtime:** Python 3.12 (or **Docker** using `docker/backend.Dockerfile`)
+   - **Runtime:** Python 3.12
    - **Build Command (Python runtime):** `pip install -r requirements.txt`
    - **Start Command:** `uvicorn app.main:app --host 0.0.0.0 --port $PORT` *(keep single worker `--workers 1`)*
    - **Health Check Path:** `/api/health`
@@ -37,9 +37,9 @@ CORS_ORIGINS=https://your-app.vercel.app
 
 *(Multiple frontend origins such as Vercel preview domains can be comma-separated without trailing slashes: `https://your-app.vercel.app,https://your-preview.vercel.app`.)*
 
-### Option B: Railway (Docker or Railpack)
+### Option B: Railway (Railpack)
 
-1. Create a new Railway service pointing at `/backend` as Root Directory with the **Railpack** builder (`pip install -r requirements.txt`, start command `sh -c "uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"`, healthcheck `/api/health`). *(Keeping the Docker file at `docker/backend.Dockerfile` ensures Railway uses Railpack natively instead of auto-detecting Docker.)*
+1. Create a new Railway service pointing at `/backend` as Root Directory with the **Railpack** builder (`pip install -r requirements.txt`, start command `sh -c "uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"`, healthcheck `/api/health`).
 2. Attach a persistent **Volume** mounted at `/app/data`.
 3. Configure **Variables**:
 
